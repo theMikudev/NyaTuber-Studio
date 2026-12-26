@@ -124,6 +124,16 @@ fn stills(studio: &mut Studio, state: &mut State, folder: &Path) -> Result<(), S
         save(studio, folder, &iris, [1080, 600])?;
         report.insert(iris, weights(studio));
     }
+    if studio.scene.has_greeting() {
+        studio.command(state, "reset");
+        studio.command(state, "greeting");
+        // The two paws frame the face at frame 151 (24 fps, first frame 1).
+        studio.view.center = Vec3::new(0.067, 1.345, 0.12);
+        studio.view.zoom = 2.32;
+        studio.tick(state, 6.25);
+        save(studio, folder, "greeting", [1080, 900])?;
+        report.insert("greeting".into(), weights(studio));
+    }
     let bytes = serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?;
     fs::write(folder.join("weights.json"), bytes)
         .map_err(|e| format!("Die Vergleichswerte ließen sich nicht speichern. {e}"))

@@ -47,7 +47,7 @@ Das Modell nutzt glTF 2.0 mit einem JSON-Block und einem BIN-Block in dieser Rei
 - Eine Szene enthält einen einzigen Skin und alle Modellknoten. Jeder Knoten hat höchstens ein Elternteil. Alle Knoten müssen von der Szene aus erreichbar sein.
 - Jedes Mesh ist genau einmal an Skin 0 gebunden. Position, Rotation und Skalierung liegen ausschließlich an den Gelenken. Das Profil verwendet keine Knotenmatrizen. Für jedes Gelenk gibt es eine inverse Bindematrix als `MAT4` mit 32-Bit-Fließkommazahlen.
 - Alle Daten stehen in dicht gepackten Accessors mit gültigem `bufferView`, korrekter Ausrichtung und endlichen Zahlen. Das Studio unterstützt weder `byteStride` noch Sparse-Accessors.
-- Vertexfarben bestimmen die Oberfläche. Die einzige zugelassene Erweiterung ist `KHR_materials_unlit`. Felder namens `uri` oder `url`, Bilddaten, Texturen und Textur-Sampler sind ausgeschlossen.
+- Das Modell liefert Vertexfarben und optional eingebettete PNG-Texturen. Als Erweiterung ist ausschließlich `KHR_materials_unlit` zugelassen. Felder namens `uri` oder `url` sind auch in Metadaten ausgeschlossen.
 - `node.extras.inkWidth` kann eine endliche, nicht negative Konturbreite in Metern festlegen.
 
 ### Gelenkhierarchie
@@ -105,6 +105,39 @@ Formschlüssel sind optional. Die Reihenfolge der eindeutigen Namen in `mesh.ext
 
 Eingebettete Animationen können `translation`, `rotation`, `scale` oder `weights` ansteuern. Die Eingabezeiten sind nicht negative, streng aufsteigende `SCALAR/FLOAT`-Werte. Unterstützt werden `LINEAR`, `STEP` und `CUBICSPLINE`. Der Packer erhält die Clips. Die Live-Steuerung des Studios arbeitet mit den Gelenken und Formschlüsseln des Modells.
 
+### Oberflächen ab Studio 0.5.0
+
+Eine bemalte Primitive benötigt `TEXCOORD_0`. Das Material verweist über `pbrMetallicRoughness.baseColorTexture.index` auf eine Textur mit `source`. Deren Bild enthält `mimeType` mit dem Wert `image/png` und einen `bufferView` auf genau die PNG-Bytes. Der implizite glTF-Sampler wiederholt die Textur in beiden Achsen. Der UV-Ursprung liegt oben links. Andere Bildformate, zusätzliche Texturarten, eigene Sampler, Transparenz und Animation im PNG sind ausgeschlossen.
+
+```json
+{
+  "images": [{"name": "Portrait", "mimeType": "image/png", "bufferView": 8, "extras": {"maxLod": 3.0}}],
+  "textures": [{"source": 0}],
+  "materials": [{
+    "pbrMetallicRoughness": {
+      "baseColorTexture": {"index": 0, "texCoord": 0},
+      "baseColorFactor": [1, 1, 1, 1]
+    }
+  }]
+}
+```
+
+Der Renderer liest RGB8 oder vollständig deckendes RGBA8 als sRGB. Er multipliziert die Textur in linearem Licht mit dem Farbwert des Netzes und dem optionalen `baseColorFactor`. Dessen RGB-Kanäle liegen zwischen 0 und 1, Alpha ist 1. Das optionale `images[i].extras.maxLod` begrenzt die Verkleinerungsstufe der Textur. Der Beispielwert 3 hält die Filterung bei höchstens achtfach verkleinerten Texturen. Bei eng gepackten UV-Inseln verhindert ein zusätzlicher Rand in den Farben der Insel das Übersprechen an Nähten.
+
+### Cel-Schattierung
+
+Optional kann eine Primitive unter `extras.cel` den Materialtyp `kind`, einen Farb-Accessor `paint` und bei Gesichtern einen Masken-Accessor `mask` angeben. Der Typ ist einer von `portrait`, `skin`, `hair`, `silk`, `cloth`, `leather` oder `metal`. Alle referenzierten Paletten stehen in `asset.extras.celPalette`, jeweils unter dem Typnamen.
+
+- `paint` enthält pro Vertex eine lineare Farbe als normalisiertes `VEC4/UNSIGNED_SHORT`. Die vierte Komponente verschiebt die Lichtgrenze relativ zu 0,5. Bei vollständig aufgemalter Grundfarbe ist RGB weiß. In anderen glTF-Programmen dient `COLOR_0` als vorbereitete Beleuchtung.
+- `mask` enthält für `portrait` zwei Werte für die seitlichen Lichtgrenzen als `VEC2/FLOAT` im Bereich 0 bis 1. Der Renderer wählt die Seite aus der Kopfrotation. Glanzpunkte im Gesicht bleiben Teil der Bemalung.
+- Die Palette enthält die linearen RGB-Tripel `deep`, `shade`, `light`, `spec` und `rim` mit Werten von 0 bis 3 sowie `ink` als drei sRGB-Bytes für die Kontur. `base`, `cut`, `flash` und `edge` sind je zwei streng aufsteigende Grenzwerte zwischen −1 und 1. Sie bestimmen Tiefenschatten, Lichtgrenze, Glanz und Kantenlicht.
+
+### Pfoten und Gesicht
+
+Studio bietet für einen eingebetteten Clip namens `AOI | 07 Pfoten` eine zusätzliche Abspieltaste. Verwende ausschließlich `LINEAR` mit absoluten Gelenkrotationen, Gelenkpositionen und Formschlüsselgewichten. Die letzte Zeitmarke ergibt die Dauer der Schleife. Geteilte Signale müssen an allen Kleidungsstücken gleich verlaufen. Bei den Augen entsprechen die gespeicherten Werte 97 % Federweg.
+
+Die optionalen Ziele `Cheer.L` und `Cheer.R` heben die Unterlider beim Lächeln. `Joy.L` und `Joy.R` übernehmen den Bogen beim Lidschluss. Das Studio mischt die beiden Formen pro Auge unabhängig von der Stärke der Irisfederung.
+
 ### Größenlimits
 
 | Bereich | Höchstwert |
@@ -117,14 +150,11 @@ Eingebettete Animationen können `translation`, `rotation`, `scale` oder `weight
 | Einträge je Accessor / Summe aller Accessor-Nutzdaten | 12 000 000 / 256 MiB |
 | Vertices insgesamt / Dreiecksindizes je Detailstufe insgesamt | 2 000 000 / 12 000 000 |
 | Formschlüssel je Mesh / Zielvertices insgesamt | 64 / 6 000 000 |
+| Bilder / Texturverweise / maximale Seitenlänge je Bild | 64 / 2 048 / 4 096 px |
+| Pixel aller Bilder zusammen | 18 000 000 |
 | Clips / Kanäle und Sampler je Clip | 64 / je 4 096 |
 | Animationszeitpunkte über alle Sampler | 4 000 000 |
 
 ## Tests
 
-`cargo test --lib` erzeugt das Testmodell im Speicher. Für einen zusätzlichen lokalen Durchlauf kann `NYATUBE_TEST_GLB` auf eine oder mehrere GLB-Dateien zeigen. Die Liste verwendet den Pfadtrenner des Betriebssystems. Der Test vergleicht die Modellbytes vor und nach dem Verpacken.
-
-```powershell
-$env:NYATUBE_TEST_GLB = "C:\Modelle\Figur.glb"
-cargo test --lib local_glb_roundtrip -- --nocapture
-```
+GitHub Actions prüft Packen, Entpacken, Shader, Texturfilterung und Wiedergabe mit synthetischen Modellen. Die Testdaten entstehen im Speicher. Zum Prüfen einer eigenen Datei dient der oben beschriebene Schalter `--check`.

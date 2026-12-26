@@ -587,6 +587,13 @@ impl Face {
         if self.mouth.play.is_none() && lips.iter().all(|&w| w == 0.0) {
             lips[0] = joy.max(0.0).min(1.0);
         }
+        // Two additive shapes per side. The open cheek lift fades into
+        // a closed smile arch. Neither borrows any of the iris spring.
+        let smile = (1.35 * lips[0]).clamp(0.0, 1.0);
+        for (side, eye) in self.eyes.iter().enumerate() {
+            emit(["Cheer.L", "Cheer.R"][side], smile * (1. - eye.lid));
+            emit(["Joy.L", "Joy.R"][side], smile * eye.lid);
+        }
         for (key, value) in LIPS.into_iter().zip(lips) {
             emit(key, value)
         }
@@ -612,11 +619,35 @@ mod tests {
             assert!((0.0..=3.0).contains(&value), "{name}: {value}");
             assert!(out.insert(name.to_owned(), value).is_none());
         });
-        assert_eq!(out.len(), 115);
+        assert_eq!(out.len(), 119);
         for c in &tables().channels {
             assert!(out[&c.down] == 0.0 || out[&c.up] == 0.0);
         }
         out
+    }
+
+    #[test]
+    fn cheek_lift_follows_smile_and_lids_independently_of_the_eye_spring() {
+        let mut face = Face::default();
+        for gain in [0., 1., 3.] {
+            face.gain = gain;
+            face.eyes[0].lid = 0.25;
+            face.eyes[1].lid = 1.;
+            let a = sample(&face, 0.4);
+            close(a["Joy.L"], 0.135);
+            close(a["Cheer.L"], 0.405);
+            close(a["Joy.R"], 0.54);
+            close(a["Cheer.R"], 0.);
+            let b = sample(&face, 1.);
+            close(b["Joy.L"] + b["Cheer.L"], 1.);
+            close(b["Joy.R"], 1.);
+            let rest = sample(&face, 0.);
+            for k in ["Cheer.L", "Cheer.R", "Joy.L", "Joy.R"] {
+                close(rest[k], 0.);
+            }
+            close(rest["Blink.L"], 0.25);
+            close(rest["Blink.R"], 1.);
+        }
     }
 
     #[test]

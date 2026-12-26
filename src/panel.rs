@@ -115,6 +115,52 @@ fn pose_art(id: &str, active: bool) -> El {
         .a11y_hidden()
 }
 
+fn pose_header(s: &State) -> El {
+    let title = row()
+        .w_full()
+        .center_y()
+        .child(label("Pose", 17., 650., INK));
+    if !s.has_greeting {
+        return title.h(22.);
+    }
+    let active = s.greeting;
+    let hint = if active {
+        "Pfoten stoppen"
+    } else {
+        "Pfoten abspielen"
+    };
+    let color = if active { 0xffffff } else { TEAL };
+    let paw = Shape::new().view_box(24., 24.).fill_svg(
+        "M5 18C5 15 9 11 12 11C15 11 19 15 19 18C19 23 14 20 12 20C10 20 5 23 5 18Z
+         M2 11C1 7 5 6 6.5 10C8 14 3.5 15 2 11Z M6 6C5.5 1 11 1 11 6C11 10 6.5 10 6 6Z
+         M22 11C23 7 19 6 17.5 10C16 14 20.5 15 22 11Z M18 6C18.5 1 13 1 13 6C13 10 17.5 10 18 6Z",
+        rgb(color),
+    );
+    let icon = Shape::new().view_box(12., 12.).fill_svg(
+        if active {
+            "M2 2H10V10H2Z"
+        } else {
+            "M2 1L11 6L2 11Z"
+        },
+        rgb(color),
+    );
+    let button = row()
+        .size(100., 26.)
+        .radius(8.)
+        .center()
+        .gap(6.)
+        .fill(rgb(if active { TEAL } else { PALE }))
+        .hover_fill(rgb(if active { 0x075f6d } else { 0xcff3f5 }))
+        .child(canvas(paw).size(16., 16.).a11y_hidden())
+        .child(label("Pfoten", 12.5, 600., color))
+        .child(canvas(icon).size(11., 11.).a11y_hidden());
+    title.h(26.).justify_between().child(
+        action(button, "greeting", hint)
+            .a11y_selected(active)
+            .help(hint),
+    )
+}
+
 fn poses(s: &State) -> El {
     let mut tiles = row().w_full().gap(9.).role("group").label("Pose wählen");
     for (id, name, cmd) in [
@@ -122,7 +168,7 @@ fn poses(s: &State) -> El {
         ("wave", "Winken", "pose:wave"),
         ("stage", "Bühne", "pose:stage"),
     ] {
-        let active = s.pose == id || (s.pose.is_empty() && id == "rest");
+        let active = !s.greeting && (s.pose == id || (s.pose.is_empty() && id == "rest"));
         let tile = col()
             .grow(1.)
             .h_full()
@@ -200,7 +246,7 @@ fn expression(s: &State) -> El {
         .center_y()
         .gap(8.)
         .child(label("Ausdruck", 17., 650., INK))
-        .child(label(mood, 12., 500., MUTED).grow(1.))
+        .child(label(if s.greeting { "Im Clip" } else { mood }, 12., 500., MUTED).grow(1.))
         .child(action(blink, "blink", "Blinzeln"))
 }
 
@@ -211,7 +257,7 @@ fn moods(s: &State) -> El {
         .role("group")
         .label("Ausdruck wählen");
     for (id, name, cmd, path) in MOODS {
-        let active = s.mood == id;
+        let active = !s.greeting && s.mood == id;
         let ink = rgb(if active { TEAL } else { LABEL });
         let face = Shape::new()
             .view_box(32., 32.)
@@ -765,8 +811,12 @@ pub fn panel(s: &State) -> El {
         .px(INSET)
         .fill(Color::WHITE)
         .border_sides([0., 0., 0., 1.], rgb(RULE))
-        .child(space(10., 23.))
-        .child(row().h(22.).center_y().child(label("Pose", 17., 650., INK)))
+        .child(if s.has_greeting {
+            space(6., 19.)
+        } else {
+            space(10., 23.)
+        })
+        .child(pose_header(s))
         .child(space(6., 12.))
         .child(poses(s))
         .child(space(9., 25.))
@@ -814,6 +864,37 @@ mod tests {
         );
         ui.frame(0.);
         ui
+    }
+
+    #[test]
+    fn greeting_only_appears_for_models_with_the_clip() {
+        assert!(inspector("body", false, 526., 1.)
+            .find("greeting")
+            .is_none());
+        for active in [false, true] {
+            let mut ui = Runtime::new(
+                State {
+                    has_greeting: true,
+                    greeting: active,
+                    ..State::default()
+                },
+                |s, _| panel(s),
+                (WIDTH, 526.),
+                Env {
+                    system_dark: false,
+                    scale: 1.25,
+                },
+            );
+            ui.frame(0.);
+            let ([x, y, w, h], _) = ui.presented("greeting").unwrap();
+            let below = ui.presented("pose:stage").unwrap().0;
+            assert!(x > INSET && x + w <= WIDTH && y >= 0. && y + h < below[1]);
+            let (x, y) = ui.find("greeting").unwrap();
+            ui.pointer_down(x, y);
+            ui.pointer_up(x, y);
+            ui.frame(1. / 60.);
+            assert_eq!(ui.state.command.take().as_deref(), Some("greeting"));
+        }
     }
 
     #[test]

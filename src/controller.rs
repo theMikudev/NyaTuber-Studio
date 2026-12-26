@@ -23,6 +23,7 @@ pub struct Studio {
     pub scene: Scene,
     pub view: View,
     pub motion: Motion,
+    greeting: Option<f64>,
     renderer: Renderer,
     face: Face,
     part: usize,
@@ -39,6 +40,7 @@ impl Studio {
             renderer: Renderer::default(),
             view: View::default(),
             motion: Motion::default(),
+            greeting: None,
             face: Face::default(),
             part: 0,
             bone: 0,
@@ -49,6 +51,8 @@ impl Studio {
     }
     fn sync(&self, s: &mut State) {
         s.looping = self.motion.looping();
+        s.has_greeting = self.scene.has_greeting();
+        s.greeting = self.greeting.is_some();
         s.motion = self.motion.mode().into();
         s.slow = self.face.slow;
         s.wave_name = self.face.mode();
@@ -99,6 +103,11 @@ impl Studio {
         self.face.wave(solo.then_some(self.part));
     }
     fn control(&mut self, s: &mut State, id: &str, value: i32) {
+        // The four spring gains and individual iris strengths apply to the
+        // recording too. Manual pose edits return control to the user.
+        if !id.starts_with("jiggle-") && id != "detail" {
+            self.greeting = None;
+        }
         let delta = (value - s.value(id)) as f32;
         s.control.insert(id.into(), value);
         let gain = (value as f32 * 0.01).clamp(0., 3.);
@@ -126,6 +135,23 @@ impl Studio {
     }
     pub fn command(&mut self, s: &mut State, cmd: &str) {
         let (op, arg) = cmd.split_once(':').unwrap_or((cmd, ""));
+        if matches!(
+            op,
+            "reset"
+                | "loop"
+                | "pose"
+                | "mood"
+                | "sound"
+                | "blink"
+                | "detail-wave"
+                | "solo"
+                | "wave-prev"
+                | "wave-next"
+                | "axis-reset"
+        ) || (op == "motion" && arg == "off")
+        {
+            self.greeting = None;
+        }
         match op {
             "reset" => {
                 self.motion.reset();
@@ -144,6 +170,15 @@ impl Studio {
                 s.advanced = false;
             }
             "details" => s.advanced = !s.advanced,
+            "greeting" if self.scene.has_greeting() => {
+                if self.greeting.take().is_none() {
+                    if self.motion.looping() {
+                        self.motion.toggle_loop();
+                    }
+                    self.motion.mode_to("on");
+                    self.greeting = Some(0.);
+                }
+            }
             "loop" => self.motion.toggle_loop(),
             "motion-toggle" => self.motion.mode_to(if self.motion.mode() == "on" {
                 "pause"
@@ -214,6 +249,10 @@ impl Studio {
         self.sync(s);
     }
     fn pose(&mut self, s: &State) {
+        if let Some(time) = self.greeting {
+            self.scene.apply_greeting(time, &self.motion, &self.face);
+            return;
+        }
         let b = &mut self.scene.rig;
         b.reset();
         let wave = s.pose == "wave" && !self.motion.looping();
@@ -323,7 +362,16 @@ impl Studio {
         b.update();
     }
     pub fn tick(&mut self, s: &State, dt: f32) {
-        self.dirty |= self.motion.active() || self.face.active() || self.view.spin;
+        if let Some(time) = &mut self.greeting {
+            // A baked clip continues even when every spring gain is zero.
+            if self.motion.mode() == "on" && dt.is_finite() && dt > 0. {
+                *time += f64::from(dt);
+                self.dirty = true;
+            }
+        } else {
+            self.dirty |= self.motion.active() || self.face.active();
+        }
+        self.dirty |= self.view.spin;
         if self.view.spin {
             self.view.yaw += dt * 0.5;
         }

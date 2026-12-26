@@ -1,9 +1,12 @@
 //! Orthographic, vertex-painted renderer. Parallel bands have exclusive depth
 //! and colour storage. No graphics context or display is needed for export.
-use crate::{rig::Rig, scene::Scene};
+use crate::{format::CelKind, rig::Rig, scene::Scene};
 use glam::{Quat, Vec2, Vec3, Vec4};
 use rayon::prelude::*;
 use std::path::Path;
+
+mod cel;
+pub(crate) mod texture;
 
 #[derive(Clone, Copy)]
 pub struct View {
@@ -109,13 +112,25 @@ struct Point {
     pos: Vec3,
     color: Vec3,
     edge: Vec3,
+    cel: Option<CelKind>,
+    lighting: Vec3,
+    texture: Option<u8>,
+    uv: Vec2,
 }
 const BAND: usize = 32;
+const CHUNK: usize = 16384;
+#[derive(Default)]
+struct Batch {
+    // Use local triangle indices. Multiple bands share a single mip choice.
+    rows: Vec<Vec<u16>>,
+    lod: Vec<f32>,
+}
+
 #[derive(Default)]
 pub struct Renderer {
     points: Vec<Point>,
     source: Vec<(Vec3, Vec3)>,
-    bands: Vec<Vec<Vec<u32>>>,
+    bands: Vec<Batch>,
     depth: Vec<f32>,
 }
 fn gradient(x: f32) -> Vec3 {
@@ -188,6 +203,8 @@ impl Renderer {
             }
         }
         let joints = &scene.rig.matrices;
+        let light = cel::Light::new(rotate, joints[scene.head]);
+        let shaders = cel::Shader::compile(scene.palettes);
         self.points.resize(scene.vertices.len(), Point::default());
         self.points
             .par_iter_mut()
@@ -218,13 +235,33 @@ impl Renderer {
                 let n = (rotate * normal.truncate()).normalize_or_zero();
                 let pos = (rotate * (xyz.truncate() - view.center)) * pixels + middle;
                 let edge = pos + n * pixels * v.ink - Vec3::Z * (v.ink * 0.5).min(0.00048);
-                let rim = (1. - n.z.abs()).powi(3) * (v.ink * 1000.).min(1.);
-                let color = if view.weights.is_some() {
-                    gradient(influence)
+                let (color, cel, lighting) = if view.weights.is_some() {
+                    (gradient(influence), None, Vec3::ZERO)
+                } else if let Some(kind) = v.cel {
+                    (v.paint, Some(kind), light.vertex(kind, n, v.bias, v.mask))
+                } else if v.texture.is_some() {
+                    (v.paint, None, Vec3::ZERO)
                 } else {
-                    v.paint + Vec3::new(0.018, 0.031, 0.04) * rim
+                    let rim = (1. - n.z.abs()).powi(3) * (v.ink * 1000.).min(1.);
+                    (
+                        v.paint + Vec3::new(0.018, 0.031, 0.04) * rim,
+                        None,
+                        Vec3::ZERO,
+                    )
                 };
-                *out = Point { pos, color, edge };
+                *out = Point {
+                    pos,
+                    color,
+                    edge,
+                    cel,
+                    lighting,
+                    texture: if view.weights.is_none() {
+                        v.texture
+                    } else {
+                        None
+                    },
+                    uv: v.uv,
+                };
             });
         let points = &self.points;
         let tris = if frame.preview {
@@ -234,17 +271,20 @@ impl Renderer {
         };
         let rows = h.div_ceil(BAND);
         // Keep stable triangle order even when using many worker threads.
-        let chunk = 16384;
-        self.bands.resize_with(tris.len().div_ceil(chunk), Vec::new);
+        self.bands
+            .resize_with(tris.len().div_ceil(CHUNK), Batch::default);
         self.bands
             .par_iter_mut()
             .enumerate()
             .for_each(|(batch, bins)| {
-                bins.resize_with(rows, Vec::new);
-                bins.iter_mut().for_each(Vec::clear);
-                let first = batch * chunk;
-                let mut budget = chunk * 32;
-                for (j, &[a, b, c]) in tris[first..tris.len().min(first + chunk)]
+                bins.rows.resize_with(rows, Vec::new);
+                bins.rows.iter_mut().for_each(Vec::clear);
+                let first = batch * CHUNK;
+                let mut budget = CHUNK * 32;
+                if !scene.textures.is_empty() && view.weights.is_none() {
+                    bins.lod.resize(CHUNK, 0.);
+                }
+                for (j, &[a, b, c]) in tris[first..tris.len().min(first + CHUNK)]
                     .iter()
                     .enumerate()
                 {
@@ -269,9 +309,17 @@ impl Renderer {
                     if start >= end || end - start > budget {
                         continue;
                     }
+                    if let Some(id) = a.texture {
+                        bins.lod[j] = scene.textures[id as usize].lod(
+                            (b.pos - a.pos).truncate(),
+                            (c.pos - a.pos).truncate(),
+                            b.uv - a.uv,
+                            c.uv - a.uv,
+                        );
+                    }
                     budget -= end - start;
-                    for bin in &mut bins[start..end] {
-                        bin.push((first + j) as u32);
+                    for bin in &mut bins.rows[start..end] {
+                        bin.push(j as u16);
                     }
                 }
             });
@@ -310,10 +358,15 @@ impl Renderer {
                         }
                     }
                 }
-                for bins in bands {
-                    for &j in &bins[row] {
-                        let ids = tris[j as usize];
+                for (batch, bins) in bands.iter().enumerate() {
+                    for &j in &bins.rows[row] {
+                        let ids = tris[batch * CHUNK + j as usize];
                         let [p, q, r] = ids.map(|i| &points[i as usize]);
+                        // All indices in a triangle address one primitive.
+                        let shader = p.cel.and_then(|kind| shaders[kind as usize].as_ref());
+                        let sampler = p
+                            .texture
+                            .map(|id| scene.textures[id as usize].sampler(bins.lod[j as usize]));
                         for ink in [false, true] {
                             if ink && p.edge == p.pos {
                                 continue;
@@ -355,10 +408,19 @@ impl Renderer {
                                     }
                                     z[i] = depth;
                                     let color = if ink {
-                                        [22, 25, 48, 255]
+                                        shader.map_or([22, 25, 48, 255], |s| s.ink)
                                     } else {
-                                        let color =
-                                            (1. - u - v) * p.color + u * q.color + v * r.color;
+                                        let w = 1. - u - v;
+                                        let mut color = w * p.color + u * q.color + v * r.color;
+                                        if let Some(sampler) = &sampler {
+                                            let uv = w * p.uv + u * q.uv + v * r.uv;
+                                            color *= sampler.sample(uv);
+                                        }
+                                        if let Some(shader) = shader {
+                                            let lighting =
+                                                w * p.lighting + u * q.lighting + v * r.lighting;
+                                            color = shader.color(color, lighting);
+                                        }
                                         [srgb(color.x), srgb(color.y), srgb(color.z), 255]
                                     };
                                     rgba[i * 4..i * 4 + 4].copy_from_slice(&color);

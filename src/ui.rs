@@ -11,6 +11,8 @@ pub struct State {
     pub mood: String,
     pub motion: String,
     pub looping: bool,
+    pub has_greeting: bool,
+    pub greeting: bool,
     pub tab: String,
     pub live: bool,
     pub camera: bool,
@@ -43,6 +45,8 @@ impl Default for State {
             mood: "plain".into(),
             motion: "on".into(),
             looping: false,
+            has_greeting: false,
+            greeting: false,
             tab: "body".into(),
             clean: false,
             advanced: false,
@@ -481,7 +485,7 @@ pub fn preview() {
                 studio.command(s, cmd);
             }
         }
-        studio.tick(s, 0.28);
+        studio.tick(s, if s.greeting { 6.25 } else { 0.28 });
         s.stage.set(
             852,
             654,

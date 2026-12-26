@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 struct Bone {
     parent: Option<usize>,
+    rest_pos: Vec3,
     pos: Vec3,
     scale: Vec3,
     rest: Quat,
@@ -51,9 +52,11 @@ impl Rig {
             if !rest.is_finite() {
                 return Err("Ungültige Gelenkrotation".into());
             }
+            let pos = xyz("translation", 0.);
             bones.push(Bone {
                 parent: None,
-                pos: xyz("translation", 0.),
+                rest_pos: pos,
+                pos,
                 scale: xyz("scale", 1.),
                 rest,
                 rotation: rest,
@@ -101,13 +104,21 @@ impl Rig {
     }
     pub fn reset(&mut self) {
         for b in &mut self.bones {
-            b.rotation = b.rest
+            b.pos = b.rest_pos;
+            b.rotation = b.rest;
         }
         self.weights.values_mut().for_each(|x| *x = 0.);
         self.elevation = 0.;
     }
     pub fn rest(&self, name: &str) -> Option<(Vec3, Quat)> {
         self.by_name.get(name).map(|&i| self.bones[i].bind)
+    }
+    // glTF channels replace a local transform, including the rest offset.
+    pub(crate) fn set_rotation(&mut self, joint: usize, q: Quat) {
+        self.bones[joint].rotation = q;
+    }
+    pub(crate) fn set_translation(&mut self, joint: usize, pos: Vec3) {
+        self.bones[joint].pos = pos;
     }
     pub fn tilt(&mut self, name: &str, x: f32, y: f32, z: f32) {
         self.rotate(

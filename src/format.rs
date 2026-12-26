@@ -1,7 +1,10 @@
 //! NYATUBE v1. The wire format and the deliberately small GLB profile live in
 //! docs/FORMAT.md. A decoded avatar borrows its model from the original file.
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+
+pub(crate) mod texture;
 
 const MAGIC: &[u8; 8] = b"NYATUBE\0";
 const VERSION: u32 = 1;
@@ -112,12 +115,12 @@ fn chunk<'a>(bytes: &mut &'a [u8], kind: &[u8; 4], limit: usize) -> Check<&'a [u
 }
 
 fn validate_glb(bytes: &[u8]) -> Check<()> {
-    geometry(bytes, |_, _| Ok(()))
+    geometry(bytes, |_, _, _, _| Ok(()))
 }
 
 pub(crate) fn geometry<T>(
     bytes: &[u8],
-    consume: impl FnOnce(&Value, &[Accessor<'_>]) -> Check<T>,
+    consume: impl FnOnce(&Value, &[Accessor<'_>], Palettes, texture::Images) -> Check<T>,
 ) -> Check<T> {
     if bytes.len() > MAX_GLB_BYTES {
         return Err("Das GLB ist größer als 128 MiB.".into());
@@ -140,37 +143,42 @@ pub(crate) fn geometry<T>(
     if doc["asset"]["version"] != "2.0" {
         return Err("Das Modell muss glTF 2.0 verwenden.".into());
     }
-    if ["images", "textures", "samplers"]
-        .iter()
-        .any(|key| doc.get(*key).is_some())
-    {
-        return Err(
-            "Das Profil aoi-v1 verwendet Vertexfarben und unterstützt keine Texturen.".into(),
-        );
-    }
     embedded_only(&doc)?;
     let buffer = &required(&doc, "buffers", 1)?[0];
     let len = uint(&buffer["byteLength"], "byteLength")?;
     if len == 0 || len > bin.len() || bin.len() - len > 3 || bin[len..].iter().any(|b| *b != 0) {
         return Err("Die GLB-Puffergröße passt nicht zum Binärblock.".into());
     }
-    let accessors = read_accessors(&doc, &bin[..len])?;
+    let bin = &bin[..len];
+    let views = read_views(&doc, bin.len())?;
+    let accessors = read_accessors(&doc, bin, &views)?;
     let nodes = required(&doc, "nodes", 4096)?;
     let meshes = required(&doc, "meshes", 2048)?;
     let joint_count = validate_rig(&doc, nodes, meshes.len(), &accessors)?;
-    let shapes = validate_meshes(&doc, meshes, joint_count, &accessors)?;
+    let mut palettes = Palettes::default();
+    let images = texture::Images::read(&doc, bin, &views)?;
+    let shapes = validate_meshes(
+        &doc,
+        meshes,
+        joint_count,
+        &accessors,
+        &mut palettes,
+        &images,
+    )?;
     validate_animations(&doc, nodes, &shapes, &accessors)?;
-    consume(&doc, &accessors)
+    consume(&doc, &accessors, palettes, images)
 }
 
 // Check actual URI fields even if hidden inside metadata or optional extensions.
-// This profile uses vertex colours, so the renderer needs no image decoders.
 fn embedded_only(value: &Value) -> Check<()> {
     match value {
         Value::Object(map) => {
             for (key, v) in map {
                 if key.eq_ignore_ascii_case("uri") || key.eq_ignore_ascii_case("url") {
-                    return Err("Das Profil erlaubt nur eingebettete Geometrie mit Vertexfarben, ohne URLs oder Texturen.".into());
+                    return Err(
+                        "Das Profil erlaubt nur eingebettete Daten ohne URLs oder externe Dateien."
+                            .into(),
+                    );
                 }
                 if key == "extensions"
                     && !v
@@ -303,14 +311,12 @@ pub(crate) fn float(bytes: &[u8]) -> f32 {
     f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
 }
 
-// The renderer consumes packed rows from the BIN chunk. Validate
-// the logical total as well: several accessors can reference the same bytes.
-fn read_accessors<'a>(doc: &'a Value, bin: &'a [u8]) -> Check<Vec<Accessor<'a>>> {
+fn read_views(doc: &Value, bytes: usize) -> Check<Vec<(usize, usize)>> {
     let mut views = Vec::new();
     for v in required(doc, "bufferViews", 32768)? {
         let offset = optional(v, "byteOffset", 0)?;
         let len = uint(&v["byteLength"], "byteLength")?;
-        if v["buffer"] != 0 || len == 0 || offset + len > bin.len() {
+        if v["buffer"] != 0 || len == 0 || offset + len > bytes {
             return Err("Ein GLB-Pufferbereich liegt außerhalb des Datenblocks.".into());
         }
         if v.get("byteStride").is_some() {
@@ -318,6 +324,16 @@ fn read_accessors<'a>(doc: &'a Value, bin: &'a [u8]) -> Check<Vec<Accessor<'a>>>
         }
         views.push((offset, len));
     }
+    Ok(views)
+}
+
+// The renderer consumes packed rows from the BIN chunk. Validate
+// the logical total as well: several accessors can reference the same bytes.
+fn read_accessors<'a>(
+    doc: &'a Value,
+    bin: &'a [u8],
+    views: &[(usize, usize)],
+) -> Check<Vec<Accessor<'a>>> {
     let mut accessors = Vec::new();
     let mut budget = 256 * 1024 * 1024usize;
     for a in required(doc, "accessors", 32768)? {
@@ -555,13 +571,109 @@ fn validate_rig(
     Ok(ids.len())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum CelKind {
+    Hair,
+    Portrait,
+    Skin,
+    Silk,
+    Metal,
+    Leather,
+    Cloth,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+pub(crate) struct Palette {
+    pub deep: [f32; 3],
+    pub shade: [f32; 3],
+    pub light: [f32; 3],
+    pub spec: [f32; 3],
+    pub rim: [f32; 3],
+    pub ink: [u8; 3],
+    pub base: [f32; 2],
+    pub cut: [f32; 2],
+    pub flash: [f32; 2],
+    pub edge: [f32; 2],
+}
+
+pub(crate) type Palettes = [Option<Palette>; 7];
+
+impl CelKind {
+    pub(crate) fn read(primitive: &Value) -> Check<Option<Self>> {
+        let Some(cel) = primitive["extras"].get("cel") else {
+            return Ok(None);
+        };
+        let name = cel["kind"]
+            .as_str()
+            .ok_or("Im Cel-Material fehlt die Kategorie.")?;
+        Self::deserialize(&cel["kind"])
+            .map(Some)
+            .map_err(|_| format!("Unbekanntes Cel-Material „{name}“."))
+    }
+}
+
+fn validate_cel(
+    doc: &Value,
+    primitive: &Value,
+    n: usize,
+    all: &[Accessor<'_>],
+    palettes: &mut Palettes,
+) -> Check<()> {
+    let Some(kind) = CelKind::read(primitive)? else {
+        return Ok(());
+    };
+    let cel = &primitive["extras"]["cel"];
+    let paint = acc(all, &cel["paint"], "cel.paint")?;
+    if paint.count != n || !paint.packed_rgba() {
+        return Err("cel.paint erwartet pro Vertex vier normierte 16-Bit-Farbkanäle.".into());
+    }
+    if kind == CelKind::Portrait || cel.get("mask").is_some() {
+        let mask = acc(all, &cel["mask"], "cel.mask")?;
+        if mask.count != n
+            || !mask.float("VEC2")
+            || mask
+                .rows()
+                .any(|r| r.chunks_exact(4).any(|v| !(0.0..=1.0).contains(&float(v))))
+        {
+            return Err("cel.mask erwartet pro Vertex zwei FLOAT-Werte zwischen 0 und 1.".into());
+        }
+    }
+    // Load only referenced styles. An older model needs no palette at all.
+    let slot = &mut palettes[kind as usize];
+    if slot.is_none() {
+        let name = cel["kind"].as_str().unwrap();
+        let raw = &doc["asset"]["extras"]["celPalette"][name];
+        let invalid = || format!("Die Cel-Palette für „{name}“ fehlt oder ist ungültig.");
+        if !raw.is_object() {
+            return Err(invalid());
+        }
+        let p = Palette::deserialize(raw).map_err(|_| invalid())?;
+        let colors = [p.deep, p.shade, p.light, p.spec, p.rim];
+        let bands = [p.base, p.cut, p.flash, p.edge];
+        if !colors
+            .into_iter()
+            .flatten()
+            .all(|v| (0.0..=3.0).contains(&v))
+            || !bands
+                .into_iter()
+                .all(|[lo, hi]| -1. <= lo && lo < hi && hi <= 1.)
+        {
+            return Err(invalid());
+        }
+        *slot = Some(p);
+    }
+    Ok(())
+}
+
 fn validate_meshes(
     doc: &Value,
     meshes: &[Value],
     joint_count: usize,
     all: &[Accessor<'_>],
+    palettes: &mut Palettes,
+    images: &texture::Images,
 ) -> Check<Vec<usize>> {
-    let materials = list(doc, "materials", 2048)?;
     let mut targets = Vec::new();
     let (mut vertices, mut indices, mut morphs) = (0usize, 0usize, 0usize);
     for mesh in meshes {
@@ -588,7 +700,12 @@ fn validate_meshes(
                 return Err("Es sind nur Dreiecksnetze erlaubt.".into());
             }
             if let Some(v) = primitive.get("material") {
-                index(v, materials.len(), "material")?;
+                let i = index(v, images.bindings.len(), "material")?;
+                if images.bindings[i].is_some()
+                    && primitive["attributes"].get("TEXCOORD_0").is_none()
+                {
+                    return Err("Für die Textur fehlen die UV-Koordinaten TEXCOORD_0.".into());
+                }
             }
             let attrs = &primitive["attributes"];
             let pos = acc(all, &attrs["POSITION"], "POSITION")?;
@@ -613,6 +730,7 @@ fn validate_meshes(
             if vertices > 2_000_000 || indices > 12_000_000 {
                 return Err("Das Dreiecksnetz ist zu groß.".into());
             }
+            validate_cel(doc, primitive, n, all, palettes)?;
             for (key, v) in attrs.as_object().ok_or("Ungültige Vertexattribute.")? {
                 let a = acc(all, v, key)?;
                 if a.count != n
@@ -889,6 +1007,168 @@ mod tests {
         }
     }
 
+    // A grey triangle with a deliberately white legacy colour. Its two
+    // portrait masks run in opposite directions from vertex 0 to vertex 1.
+    fn cel_sample(kind: &str, edit: impl FnOnce(&mut Value, &mut Vec<u8>)) -> Vec<u8> {
+        sample(|doc, bin| {
+            bin.resize(bin.len().next_multiple_of(4), 0);
+            let start = bin.len();
+            bin.extend(32768_u16.to_le_bytes().repeat(12));
+            for value in [0_f32, 1., 1., 0., 0., 1.] {
+                bin.extend(value.to_le_bytes());
+            }
+            doc["buffers"][0]["byteLength"] = json!(bin.len());
+            doc["bufferViews"].as_array_mut().unwrap().push(json!({
+                "buffer":0, "byteOffset":start, "byteLength":48
+            }));
+            let accessors = doc["accessors"].as_array_mut().unwrap();
+            accessors.push(json!({
+                "bufferView":7, "type":"VEC4", "componentType":U16, "normalized":true, "count":3
+            }));
+            accessors.push(json!({
+                "bufferView":7, "byteOffset":24, "type":"VEC2", "componentType":F32, "count":3
+            }));
+            doc["asset"]["extras"]["celPalette"][kind] = json!({
+                "deep":[0,0,0], "shade":[0.25,0.25,0.25], "light":[1,1,1],
+                "spec":[1,2,3], "rim":[2,1,0], "ink":[5,7,9],
+                "base":[-0.8,-0.5], "cut":[-0.01,0.01],
+                "flash":[-1,-0.9], "edge":[-1,-0.8]
+            });
+            let extra = &mut doc["meshes"][0]["primitives"][0]["extras"];
+            *extra = json!({"previewIndices":6,"cel":{"kind":kind,"paint":7}});
+            if kind == "portrait" {
+                extra["cel"]["mask"] = json!(8);
+            }
+            edit(doc, bin);
+        })
+    }
+
+    #[test]
+    fn accepts_the_seven_styles_and_only_requires_referenced_palettes() {
+        for kind in [
+            "hair", "portrait", "skin", "silk", "metal", "leather", "cloth",
+        ] {
+            let glb = cel_sample(kind, |_, _| {});
+            assert!(encode("Test", &glb).is_ok(), "{kind}");
+        }
+        let baked = sample(|doc, _| doc["asset"]["extras"]["celPalette"] = Value::Null);
+        assert!(encode("Test", &baked).is_ok());
+    }
+
+    #[test]
+    fn rejects_bad_cel_references_paints_and_masks() {
+        for (field, invalid) in [
+            ("/meshes/0/primitives/0/extras/cel", Value::Null),
+            ("/meshes/0/primitives/0/extras/cel/kind", json!("unknown")),
+            ("/meshes/0/primitives/0/extras/cel/paint", json!("7")),
+            ("/meshes/0/primitives/0/extras/cel/paint", json!(1)),
+            ("/meshes/0/primitives/0/extras/cel/mask", json!(99)),
+            ("/meshes/0/primitives/0/extras/cel/mask", json!(7)),
+            ("/accessors/7/normalized", json!(false)),
+            ("/accessors/7/componentType", json!(U8)),
+            ("/accessors/7/count", json!(2)),
+            ("/accessors/8/type", json!("SCALAR")),
+            ("/accessors/8/componentType", json!(U16)),
+            ("/accessors/8/count", json!(2)),
+        ] {
+            let glb = cel_sample("portrait", |doc, _| {
+                *doc.pointer_mut(field).unwrap() = invalid
+            });
+            assert!(encode("Test", &glb).is_err(), "{field}");
+        }
+        let missing = cel_sample("portrait", |doc, _| {
+            doc["meshes"][0]["primitives"][0]["extras"]["cel"]
+                .as_object_mut()
+                .unwrap()
+                .remove("mask");
+        });
+        assert!(encode("Test", &missing).is_err());
+        for bad in [-0.01, 1.01, f32::NAN, f32::INFINITY] {
+            let glb = cel_sample("portrait", |_, bin| {
+                let i = bin.len() - 4;
+                bin[i..].copy_from_slice(&bad.to_le_bytes());
+            });
+            assert!(encode("Test", &glb).is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_missing_or_out_of_range_palette_values() {
+        for (field, invalid) in [
+            ("deep", json!([0, 0, -0.01])),
+            ("shade", json!([0, 3.01, 0])),
+            ("light", json!([1, 1])),
+            ("spec", Value::Null),
+            ("rim", json!([0, 1, 2, 3])),
+            ("ink", json!([0, 1.5, 2])),
+            ("ink", json!([0, 1, 256])),
+            ("base", json!([-1.01, -1])),
+            ("cut", json!([0, 0])),
+            ("flash", json!([1, 0])),
+            ("edge", json!([0, 1.01])),
+        ] {
+            let glb = cel_sample("metal", |doc, _| {
+                doc["asset"]["extras"]["celPalette"]["metal"][field] = invalid;
+            });
+            assert!(encode("Test", &glb).is_err(), "{field}");
+        }
+        let missing = cel_sample("skin", |doc, _| doc["asset"]["extras"] = Value::Null);
+        assert!(encode("Test", &missing).is_err());
+    }
+
+    #[test]
+    fn portrait_cut_is_per_pixel_and_weight_debug_ignores_the_palette() {
+        use crate::{
+            render::{Frame, Renderer, View},
+            scene::Scene,
+        };
+        let mut scene = Scene::read(&cel_sample("portrait", |_, _| {})).unwrap();
+        let mut legacy = Scene::read(&sample(|_, _| {})).unwrap();
+        scene.rig.update();
+        legacy.rig.update();
+        let view = View {
+            center: glam::Vec3::new(0.5, 0.5, 0.),
+            zoom: 1.908,
+            ..View::default()
+        };
+        let frame = Frame {
+            width: 128,
+            height: 128,
+            transparent: true,
+            preview: false,
+            aa: false,
+        };
+        let mut renderer = Renderer::default();
+        let rgba = renderer.draw(&scene, view, frame);
+        let red = |x: usize| rgba[4 * (116 * 128 + x)];
+        // The frontal angle crosses the painted threshold at x ≈ 25.
+        // Both sides are flat, including far from the vertices. A Gouraud
+        // interpolation of already shaded colours would fail this check.
+        assert!((96..=102).contains(&red(6)));
+        assert_eq!(red(6), red(20));
+        assert!((184..=191).contains(&red(30)));
+        assert_eq!(red(30), red(94));
+        assert_eq!(
+            rgba,
+            renderer.draw(
+                &scene,
+                view,
+                Frame {
+                    preview: true,
+                    ..frame
+                }
+            )
+        );
+        let debug = View {
+            weights: Some(0),
+            ..view
+        };
+        assert_eq!(
+            renderer.draw(&scene, debug, frame),
+            renderer.draw(&legacy, debug, frame)
+        );
+    }
+
     #[test]
     fn header_roundtrip_and_borrowed_slice() {
         let model = sample(|_, _| {});
@@ -900,6 +1180,184 @@ mod tests {
         assert_eq!(avatar.name, "Mieze 🐾");
         assert_eq!(avatar.glb, &model);
         assert_eq!(avatar.glb.as_ptr(), data[HEADER + length..].as_ptr());
+    }
+
+    fn png_data(
+        width: u32,
+        height: u32,
+        color: png::ColorType,
+        depth: png::BitDepth,
+        pixels: &[u8],
+    ) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, width, height);
+        encoder.set_color(color);
+        encoder.set_depth(depth);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(pixels).unwrap();
+        writer.finish().unwrap();
+        bytes
+    }
+
+    fn map_triangle(doc: &mut Value, bin: &mut Vec<u8>, png: &[u8]) {
+        let view = doc["bufferViews"].as_array().unwrap().len();
+        let attr = doc["accessors"].as_array().unwrap().len();
+        bin.resize(bin.len().next_multiple_of(4), 0);
+        let start = bin.len();
+        for value in [0_f32, 1., 1., 1., 0., 0.] {
+            bin.extend(value.to_le_bytes());
+        }
+        bin.extend_from_slice(png);
+        doc["buffers"][0]["byteLength"] = json!(bin.len());
+        let views = doc["bufferViews"].as_array_mut().unwrap();
+        views.push(json!({"buffer":0, "byteOffset":start, "byteLength":24}));
+        views.push(json!({"buffer":0, "byteOffset":start+24, "byteLength":png.len()}));
+        doc["accessors"].as_array_mut().unwrap().push(json!({
+            "bufferView":view,"type":"VEC2","componentType":F32,"count":3
+        }));
+        let part = &mut doc["meshes"][0]["primitives"][0];
+        part["attributes"]["TEXCOORD_0"] = json!(attr);
+        part["material"] = json!(0);
+        doc["images"] = json!([{"mimeType":"image/png","bufferView":view+1}]);
+        doc["textures"] = json!([{"source":0}]);
+        doc["materials"] = json!([
+            {"pbrMetallicRoughness":{"baseColorTexture":{"index":0,"texCoord":0}}},
+            {"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}
+        ]);
+    }
+
+    #[test]
+    fn texture_multiplies_paint_before_shading_but_not_in_weight_view() {
+        use crate::{
+            render::{Frame, Renderer, View},
+            scene::Scene,
+        };
+        let png = png_data(
+            2,
+            2,
+            png::ColorType::Rgb,
+            png::BitDepth::Eight,
+            &[255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255],
+        );
+        let mut unlit = Scene::read(&sample(|v, b| map_triangle(v, b, &png))).unwrap();
+        let mut shaded =
+            Scene::read(&cel_sample("portrait", |v, b| map_triangle(v, b, &png))).unwrap();
+        assert_eq!(unlit.textures.len(), 1);
+        unlit.rig.update();
+        shaded.rig.update();
+        let view = View {
+            center: glam::Vec3::new(0.5, 0.5, 0.),
+            zoom: 1.908,
+            ..View::default()
+        };
+        let frame = Frame {
+            width: 126,
+            height: 126,
+            transparent: true,
+            preview: false,
+            aa: false,
+        };
+        let mut renderer = Renderer::default();
+        let i = (94 * 126 + 31) * 4; // centre of the bottom-left (blue) texel
+        let full = renderer.draw(&unlit, view, frame);
+        assert_eq!(&full[i..i + 4], &[0, 0, 255, 255]);
+        let lit = renderer.draw(&shaded, view, frame);
+        assert_eq!(&lit[i..i + 4], &[0, 0, 188, 255]);
+        assert_eq!(
+            lit,
+            renderer.draw(
+                &shaded,
+                view,
+                Frame {
+                    preview: true,
+                    ..frame
+                }
+            )
+        );
+        let debug = View {
+            weights: Some(0),
+            ..view
+        };
+        let mut plain = Scene::read(&sample(|_, _| {})).unwrap();
+        plain.rig.update();
+        assert_eq!(
+            renderer.draw(&shaded, debug, frame),
+            renderer.draw(&plain, debug, frame)
+        );
+    }
+
+    #[test]
+    fn validates_material_links_png_format_and_uv_binding() {
+        let png = png_data(2, 2, png::ColorType::Rgba, png::BitDepth::Eight, &[255; 16]);
+        let asset = |edit: fn(&mut Value)| {
+            sample(|doc, b| {
+                map_triangle(doc, b, &png);
+                edit(doc);
+            })
+        };
+        assert!(encode("Test", &asset(|_| {})).is_ok());
+        let atlas = asset(|v| v["images"][0]["extras"]["maxLod"] = json!(3.0));
+        geometry(&atlas, |_, _, _, images| {
+            assert_eq!(images.pixels[0].max_lod, Some(3.0));
+            Ok(())
+        })
+        .unwrap();
+        for change in [
+            (|v: &mut Value| v["images"][0]["mimeType"] = json!("image/jpeg")) as fn(&mut Value),
+            |v| v["images"][0]["extras"]["maxLod"] = json!(-0.25),
+            |v| v["images"][0]["extras"]["maxLod"] = json!(13),
+            |v| v["images"][0]["extras"]["maxLod"] = json!("3"),
+            |v| v["images"][0]["uri"] = json!("external.png"),
+            |v| v["images"][0]["bufferView"] = json!(999),
+            |v| v["textures"][0]["source"] = json!(1),
+            |v| v["textures"][0]["sampler"] = json!(0),
+            |v| v["samplers"] = json!([{}]),
+            |v| v["materials"][0]["normalTexture"] = json!({"index":0}),
+            |v| {
+                v["materials"][0]["pbrMetallicRoughness"]["metallicRoughnessTexture"] =
+                    json!({"index":0})
+            },
+            |v| v["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]["index"] = json!(9),
+            |v| {
+                v["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]["texCoord"] = json!(1)
+            },
+            |v| {
+                v["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"] = json!([1, 1, 1, 0.5])
+            },
+            |v| {
+                v["meshes"][0]["primitives"][0]["attributes"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("TEXCOORD_0");
+            },
+            |v| v["meshes"][0]["primitives"][0]["attributes"]["TEXCOORD_0"] = json!(1),
+            |v| v["accessors"][7]["count"] = json!(2),
+        ] {
+            assert!(encode("Test", &asset(change)).is_err());
+        }
+    }
+
+    #[test]
+    fn checks_png_limits_before_expansion_and_rejects_nonopaque_data() {
+        use png::{
+            BitDepth::{Eight, Sixteen},
+            ColorType::{Grayscale, Rgb, Rgba},
+        };
+        let rgba = png_data(2, 2, Rgba, Eight, &[255; 16]);
+        let mut budget = 7;
+        texture::decode(&rgba, &mut budget, None).unwrap();
+        assert_eq!(budget, 3);
+        assert!(texture::decode(&rgba, &mut budget, None).is_err());
+        for png in [
+            png_data(4097, 1, Rgb, Eight, &vec![0; 4097 * 3]),
+            png_data(1, 1, Grayscale, Eight, &[255]),
+            png_data(1, 1, Rgb, Sixteen, &[255; 6]),
+            png_data(1, 1, Rgba, Eight, &[1, 2, 3, 254]),
+            rgba[..rgba.len() / 2].to_vec(),
+        ] {
+            let glb = sample(|v, b| map_triangle(v, b, &png));
+            assert!(encode("Test", &glb).is_err());
+        }
     }
 
     #[test]

@@ -11,6 +11,12 @@ NyaTuber Studio ist ein portables Figurenstudio für Windows. Die Oberfläche ve
 3. **Bewegungstest** oder **L** drücken. Auf kleinen Fenstern heißt die Schaltfläche **Test**. Die Figur federt ein, springt und dreht sich viermal um je 90 Grad. Bei der Landung folgen Haare und Schweif verzögert. Die Schleife dauert sechs Sekunden. **P** hält die Bewegung an. **L** beendet den Test.
 4. Rechts **Jiggle** wählen. Änderungen wirken sofort, auch in einer angehaltenen Sprungphase.
 
+## Licht, Texturen und Pfoten
+
+Für Modelle mit eingebetteten Malflächen und Cel-Paletten brauchst du **Studio ab 0.5.0**. Die Texturen liegen mit dem Modell in der NyaTube-Datei. Drehe die Figur im Porträt mit der Maus, um den Schatten des Ponys und die Glanzflächen im Haar zu prüfen. Das Gesichtslicht folgt der Kopfdrehung. Ältere Dateien mit reinen Vertexfarben behalten ihre bisherige Darstellung.
+
+Wenn die Datei den Gruß enthält, erscheint **Pfoten** rechts neben **Pose**. Ein Klick spielt die Schleife mit V-Zeichen, Katzenpfoten und Winken ab. Mit **P** hältst du sie an. Ein weiterer Klick auf **Pfoten** beendet die Wiedergabe. Die vier Jiggle-Regler funktionieren auch während des Grußes. Für die eigene Mimik beendest du den Clip oder wählst einen Ausdruck.
+
 ## Jiggle
 
 | Regler | Wirkung |
@@ -52,7 +58,7 @@ Bei Zugriffsproblemen die Windows-Datenschutzeinstellungen für Desktop-Apps und
 
 ## Architektur und Releases
 
-Die Anwendung benutzt den nativen Rune-Layer in einem Tao-Fenster. Der parallelisierte Rust-Renderer arbeitet mit Tiefenpuffer, Vertexfarben, Konturen, Formschlüsseln und bis zu vier Gelenkgewichten pro Vertex. Für Bewegungen kann das Modell eine zweite Dreiecksliste bereitstellen. Nahansichten, Gewichte, pausierte Bilder und der PNG-Export verwenden das volle Netz. Das Programm benötigt weder eine Browserlaufzeit noch einen lokalen Server.
+Die Anwendung benutzt den nativen Rune-Layer in einem Tao-Fenster. Der parallelisierte Rust-Renderer arbeitet mit Tiefenpuffer, Vertexfarben, trilinear gefilterten PNG-Texturen, materialabhängigen Lichtstufen, Konturen, Formschlüsseln und bis zu vier Gelenkgewichten pro Vertex. Für Bewegungen kann das Modell eine zweite Dreiecksliste bereitstellen. Nahansichten, Gewichte, pausierte Bilder und der PNG-Export verwenden das volle Netz. Das Programm benötigt weder eine Browserlaufzeit noch einen lokalen Server.
 
 **GitHub Actions** führt die Builds aus. Der [Workflow](.github/workflows/studio.yml) prüft den gesperrten Cargo-Abhängigkeitsbaum, die Formatierung und die Rust-Tests. Der Windows-Job erstellt die portable EXE mit statischer C-Laufzeit. Ein separater Linux-Job erzeugt die Testversion für gerenderte Vergleiche. Beide nutzen dieselben Rust-Module. Die Kamera wird mit synthetischen Testbildern geprüft. Ein echter Treiber muss am Zielgerät getestet werden.
 
