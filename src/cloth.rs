@@ -476,7 +476,7 @@ mod tests {
             extremes[0] = extremes[0].min(rest.y);
             extremes[1] = extremes[1].max(rest.y);
         }
-        assert!(extremes[0]<-0.02 && extremes[1]>0.02);
+        assert!(extremes[0] < -0.02 && extremes[1] > 0.02);
         assert!(rest.length() < 0.0001);
     }
     #[test]

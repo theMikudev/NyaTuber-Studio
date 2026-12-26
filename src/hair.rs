@@ -240,7 +240,6 @@ impl Hair {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::Quat;
     use serde_json::json;
 
     // Feed the same world * inverse_bind transforms that the animation
