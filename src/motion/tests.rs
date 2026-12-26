@@ -70,7 +70,8 @@ fn planted_boot_contact_and_alternating_paws() {
             let m = dancing_at(time);
             pose(&m, &mut rig);
             let landed = phase >= 0.746;
-            let yaw = (beat + u32::from(landed)) as f32 * std::f32::consts::FRAC_PI_2;
+            let turns = if landed { beat + 1 } else { beat };
+            let yaw = turns as f32 * std::f32::consts::FRAC_PI_2;
             for name in ["foot.L", "foot.R", "toe.L", "toe.R"] {
                 let (rest, _) = rig.rest(name).unwrap();
                 let actual = position(&rig, name);
@@ -176,7 +177,7 @@ fn turns_close_continuously_with_live_secondary_motion() {
     pose(&dancing_at(6.0), &mut rig);
     let seam = rig.matrices.clone();
     let weights = rig.weights.clone();
-    for time in [5.99999, 6.00001, 18.0] {
+    for time in [5.99999, 6.00001, 12.0, 18.0] {
         pose(&dancing_at(time), &mut rig);
         for (a, b) in rig.matrices.iter().zip(&seam) {
             assert!(a.abs_diff_eq(*b, 0.001), "Discontinuous matrix at {time}");
@@ -188,4 +189,7 @@ fn turns_close_continuously_with_live_secondary_motion() {
             );
         }
     }
+    let before = dancing_at(5.99999).blink_age().unwrap();
+    let after = dancing_at(6.00001).blink_age().unwrap();
+    assert!((after - before - 0.00002).abs() < 1e-6);
 }

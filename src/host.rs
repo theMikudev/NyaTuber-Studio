@@ -192,7 +192,12 @@ impl Host {
                 } else {
                     (64., 328.)
                 };
-                if x >= 0. && x < size.width - right && y >= top && !self.state().model.is_empty() {
+                if x >= 0.
+                    && x < size.width - right
+                    && y >= top
+                    && (self.state().clean || y < size.height - 62.)
+                    && !self.state().model.is_empty()
+                {
                     let factor = (dy * 0.0016).clamp(-0.55, 0.55).exp();
                     self.state_mut()
                         .navigation

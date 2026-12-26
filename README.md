@@ -1,67 +1,61 @@
 # NyaTuber Studio
 
-Die native Oberfläche nutzt [Rune von Anomaly](https://github.com/anomalyco/rune/tree/fe9b5cfd5409a32d66958d3ecad4645197ae2c75). Das Backend ist in Rust geschrieben. Die einzelne EXE enthält den Rust-Dateileser, die Oberfläche, die Bewegungsdaten und den WebGL-Renderer. Eine Figur kommt separat als `.nyatube`-Datei dazu.
+[Windows x64 herunterladen](https://github.com/theMikudev/NyaTuber-Studio/releases/latest) · [GitHub Actions](https://github.com/theMikudev/NyaTuber-Studio/actions/workflows/studio.yml) · [NyaTube-Dateiformat](docs/FORMAT.md)
 
-## Start
+NyaTuber Studio ist ein portables Figurenstudio für Windows. Die Oberfläche verwendet [Rune von Anomaly](https://github.com/anomalyco/rune/tree/fe9b5cfd5409a32d66958d3ecad4645197ae2c75). Modellimport, 3D-Renderer, Rig, Bewegung, Kameravorschau und PNG-Ausgabe sind in Rust geschrieben. Die einzelne EXE enthält die Bedienelemente und die Bewegungsdaten. Deine Figur bleibt in einer eigenen Datei.
 
-1. **NyaTuber-Studio.exe** auf einem Windows-PC mit x64-Prozessor öffnen.
-2. **Modell öffnen** wählen oder eine `.nyatube`-Datei ins Fenster ziehen. Du kannst sie auch direkt auf die EXE ziehen. Mit **Strg + O** wechselst du die Figur. Beim Wechsel gehen die aktuellen Pose-Einstellungen verloren.
-3. **Neutral**, **Winken** oder **Bühne** testen. Über **Körper und Bewegung im Detail** regelst du die Federn einzeln. Unter **Rig** drehst du einzelne Gelenke und blendest die Hautgewichte ein. **PNG speichern** exportiert eine freigestellte Ansicht mit 2.400 Pixeln an der langen Seite.
+## In einer Minute zum Bewegungstest
 
-Vorausgesetzt werden Windows 10 oder 11 x64, ein WebGL-2-fähiger Grafiktreiber und die [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Auf Windows 11 gehört sie zum System. Rune verwendet DirectX 12. Wenn die native Grafikoberfläche beim Start nicht verfügbar ist, lädt die Anwendung eine kompatible Ansicht in WebView2. Der Loader und die C-Laufzeit sind statisch eingebunden. Für die EXE brauchst du weder Node noch Rust. WebView2 legt Profildaten im temporären Windows-Verzeichnis unter `NyaTuberStudio` ab. Der Programmordner bleibt frei von Begleitdateien.
+1. **NyaTuber-Studio.exe** auf Windows 10 oder 11 x64 öffnen. Rune nutzt DirectX 12. Für Kameras ist Windows Media Foundation erforderlich.
+2. **Modell öffnen** wählen oder eine kompatible **.nyatube**-Datei auf das Fenster oder die EXE ziehen. **Strg + O** öffnet eine andere Figur. Beim Wechsel werden die Einstellungen zurückgesetzt.
+3. **Bewegungstest** oder **L** drücken. Auf kleinen Fenstern heißt die Schaltfläche **Test**. Die Figur federt ein, springt und dreht sich viermal um je 90 Grad. Bei der Landung folgen Haare und Schweif verzögert. Die Schleife dauert sechs Sekunden. **P** hält die Bewegung an. **L** beendet den Test.
+4. Rechts **Jiggle** wählen. Änderungen wirken sofort, auch in einer angehaltenen Sprungphase.
 
-## Bewegungstest
+## Jiggle
 
-**Bewegungstest** oben in der Leiste oder die Taste **L** startet vier Sprünge mit je einer Vierteldrehung. In schmalen Fenstern heißt die Schaltfläche **Test**. Nach sechs Sekunden beginnt die Drehung von vorn. Die Kamera lässt sich dabei frei bewegen. **P** hält die Figur für eine genaue Prüfung an und setzt den Test fort. Mit **L** beendest du ihn. Die gewählte Pose und die manuellen Regler bleiben erhalten.
+| Regler | Wirkung |
+| --- | --- |
+| Augen | Skaliert die Welle von Pupille, Iris und Reflexen. Das Lid behält seinen eigenen Verlauf. Mit **W** die Welle bei offenen Augen auslösen. |
+| Bauch | Steuert die Verformung unterhalb des Oberteils. |
+| Beine | Regelt die beiden Oberschenkel gemeinsam. Die Seiten reagieren beim Gewichtswechsel unterschiedlich. |
+| Brust / Oberweite | Steuert die Bewegung von Oberkörper und eng anliegenden Kleidungsstücken. |
 
-Die Knie federn bei der Landung ab. Der Abstand der Stiefel zum Boden wird für jedes Bein separat berechnet. Der Rock schwingt mit und die Bewegungsimpulse erreichen Haarsträhnen, Ohren, Schweif und Körper zeitversetzt. Unter **Körper und Bewegung im Detail** kannst du die Stärke der einzelnen Bereiche während des Tests anpassen. Bei starker manueller Beugung des Handgelenks weicht der zugehörige Ärmel leicht mit.
+**0 %** schaltet die jeweilige Federung vollständig aus. Die normale Pose und Gelenkbewegung bleiben erhalten. **100 %** ist die Standardstärke. Oberhalb der Markierung bis **300 %** kannst du die Bewegung gezielt überzeichnen. Extreme Kombinationen mit manuellen Gelenkwinkeln können Stoff und Konturen überschneiden. **Jiggle auf 100 % setzen** stellt nur diese vier Regler zurück.
 
-## Darstellung
+Die tatsächlich sichtbare Strecke hängt vom Modell ab. Die aktualisierte AOI-Datei hat deutlich größere Verformungen an Bauch, Oberschenkeln und Oberkörper. Ältere Dateien behalten ihre ursprünglichen Formschlüssel.
 
-Ab Version 0.3.0 kann eine Figur eine zweite, leichtere Dreiecksliste für die bewegte Ganzkörperansicht enthalten. Sie nutzt dieselben Vertexfarben, Gelenke und Formschlüssel. Bei 165 % Zoom und darüber, im Stand, bei eingeblendeten Gelenken oder Gewichten und beim PNG-Export wird das vollständige Netz verwendet. Ältere Dateien lassen sich weiter öffnen. Wenn die Bildrate längere Zeit niedrig bleibt, reduziert das Studio die interne Auflösung während der Bewegung und erhöht sie wieder, sobald die Darstellung flüssig läuft.
+## Bedienung
+
+| Aktion | Bedienung |
+| --- | --- |
+| Drehen, verschieben, zoomen | Ziehen, Umschalt + Ziehen, Mausrad |
+| Vorne, Seite, hinten, Porträt | **1**, **2**, **3**, **4** |
+| Ansicht von unten | **Tief** in der Leiste unter der Figur |
+| Ansicht einpassen | **F** oder Doppelklick |
+| Kamera um die Figur drehen | **S** oder **Drehen** |
+| Oberfläche ausblenden | **H** oder **Ansicht**, zurück mit **Esc** |
+| Blinzeln, Augenwelle | **B**, **W** |
+| Pose und Regler zurücksetzen | **R** |
+| Transparentes PNG exportieren | **PNG speichern**, 2.400 Pixel an der langen Seite |
+
+Unter **Körper und Bewegung im Detail** regelst du Haare, Schweif, Ohren, Krawatte und Haltung. **An** lässt die Grundbewegung laufen. **Pause** hält die aktuelle Bewegung fest. **Aus** beendet den Sprungtest und schaltet die zusätzlichen Körperbewegungen aus.
+
+Unter **Gesicht → Augen und Mund im Detail** kannst du die Welle für jedes der 52 Augendetails einzeln testen. Acht Laufrichtungen, Solo und Zeitlupe stehen zur Verfügung. Voreingestellt sind die Welle nach unten und 97 % Federweg je Detail. Die fünf Vokale steuern die Mundform.
+
+Unter **Rig → Rig-Details öffnen** ein Gelenk direkt am Modell oder mit den Pfeiltasten im Panel auswählen. Die Achsenregler drehen es relativ zur Pose. Die Gewichtsansicht zeigt die Stärke der Bindung von Blau bis Rot.
 
 ## Kamera
 
-**Kamera** öffnet die Vorschau. **Kamera starten** fordert die Freigabe an. Wähle im Menü eine andere Kamera, falls mehrere Geräte vorhanden sind. Manche Treiber liefern die Gerätenamen erst nach der Freigabe. **Kamera stoppen**, Schließen der Vorschau, **Esc** oder der Wechsel in die reine Modellansicht beendet die Übertragung.
+**Kamera** öffnet die Geräteauswahl. Mit den Pfeilen das Gerät wählen und **Starten** drücken. Das Studio zeigt ein lokal gespiegeltes Livebild. **Auf Bewegung reagieren** misst optional den Bildfluss in einer verkleinerten Vorschau und sendet Bewegungsimpulse an die Federn. Es gibt keine Gesichtserkennung, Tonaufnahme oder Speicherung der Kamerabilder. Die Kamera erscheint auch nicht im PNG. **Stoppen**, das Schließen der Vorschau, **Esc** und der Wechsel in die reine Modellansicht beenden die Übertragung.
 
-Die gespiegelte Vorschau bleibt lokal. Das Studio fordert keinen Mikrofonzugriff an, zeichnet keine Bilder auf und zeigt die Kamera im PNG-Export nicht an. **Auf Bewegung reagieren** misst optional den Bildfluss in stark verkleinerten Bildern und gibt den Federn leichte Impulse. Dafür unter **Körper → Bewegung** die Einstellung **An** verwenden. Das Studio erkennt keine Gesichter und überträgt keine Mimik. Bei verweigertem Zugriff die Windows-Datenschutzeinstellungen für den Kamerazugriff von Desktop-Apps prüfen.
+Bei Zugriffsproblemen die Windows-Datenschutzeinstellungen für Desktop-Apps und die Belegung der Kamera durch andere Anwendungen prüfen. Bei Windows N kann das Media Feature Pack erforderlich sein.
 
-## Modell und Bewegung
+## Architektur und Releases
 
-- Ziehen dreht die Figur. Mit dem Mausrad zoomst du. Die Tasten **1–4** wechseln zwischen Vorderseite, Seite, Rückseite und Porträt. **H** blendet die Bedienung aus, **Esc** holt sie zurück.
-- **P** pausiert den aktuellen Bewegungszustand. **Aus** stellt die Pose ohne zusätzliche Bewegung dar. **Stärke je Bereich** regelt Schweif, Ohren, Haare, Krawatte, Haltung, Brust, Bauch und Oberschenkel getrennt.
-- Die zwölfsekündige Grundbewegung läuft zyklisch. Auf Gesten und Posenwechsel reagiert ein lokales Federmodell. **B** löst das Blinzeln aus. **W** zeigt die Augenwelle bei offenen Augen. Unter **Gesicht → Jelly je Detail** ist die Richtung **Nach unten** mit 97 Prozent pro Teil voreingestellt. **R** stellt die Startwerte wieder her.
-- Ein anderer Name oder eine andere Dateiendung genügt für fremde Figuren nicht. Das [Dateiformat NyaTube v1](docs/FORMAT.md) setzt ein kompatibles Skelett mit dem Profil `aoi-v1` voraus. Eingebettete GLB-Clips bleiben im Container erhalten. Das Studio verwendet die eigenen Pose- und Bewegungsdaten. Modell und Anwendung werden unabhängig voneinander verteilt.
+Die Anwendung benutzt den nativen Rune-Layer in einem Tao-Fenster. Der parallelisierte Rust-Renderer arbeitet mit Tiefenpuffer, Vertexfarben, Konturen, Formschlüsseln und bis zu vier Gelenkgewichten pro Vertex. Für Bewegungen kann das Modell eine zweite Dreiecksliste bereitstellen. Nahansichten, Gewichte, pausierte Bilder und der PNG-Export verwenden das volle Netz. Das Programm benötigt weder eine Browserlaufzeit noch einen lokalen Server.
 
-## Entwickeln
+**GitHub Actions** führt die Builds aus. Der [Workflow](.github/workflows/studio.yml) prüft den gesperrten Cargo-Abhängigkeitsbaum, die Formatierung und die Rust-Tests. Der Windows-Job erstellt die portable EXE mit statischer C-Laufzeit. Ein separater Linux-Job erzeugt die Testversion für gerenderte Vergleiche. Beide nutzen dieselben Rust-Module. Die Kamera wird mit synthetischen Testbildern geprüft. Ein echter Treiber muss am Zielgerät getestet werden.
 
-Für den Windows-Build werden aktuelles stabiles Rust für MSVC, Visual Studio Build Tools mit dem C++-Desktop-Paket und Windows SDK sowie Node.js 22 mit npm benötigt. Im Projektordner in PowerShell ausführen.
+Eine neue Paketversion auf **main** wird erst nach erfolgreichen Prüfungen veröffentlicht. Freitags um 17.17 Uhr UTC veröffentlicht der Workflow weitere Änderungen, wenn der aktuelle Commit noch kein Release hat. Alternativ lässt sich der Workflow auf **main** manuell starten. Die Releases enthalten die EXE und ihre SHA-256-Prüfsumme. Modelle werden separat verteilt.
 
-```powershell
-.\build.ps1
-```
-
-Die Ausgabe befindet sich unter `target\x86_64-pc-windows-msvc\release\NyaTuber-Studio.exe`. Der Build erzeugt zuerst die lokalen Web-Ressourcen in `dist`. Rust bindet diese inklusive des Icons direkt ein. Das Sperrfile von Cargo und das von npm gehören zum Projekt.
-
-```powershell
-cargo test --locked
-npx playwright install chromium
-npm test
-npm test -- "C:\Modelle\AOI.nyatube"
-npm test -- "C:\Modelle\AOI.nyatube" --native
-node tests/loop.cjs "C:\Modelle\AOI.nyatube"
-node tests/camera.cjs
-cargo run --features preview -- --snap studio.png --scene studio --scale 1
-```
-
-Die Webtests simulieren die native Dateiauswahl und zwei Kameras. Ein Test mit echter Kamera und Windows-Fenster ist separat erforderlich. Auf Linux können die Formatprüfungen und der Packer mit `cargo run --release -- --check Modell.nyatube` oder `--pack Vorlage.glb Ausgabe.nyatube Name` ausgeführt werden.
-
-Die Szene **studio** übergibt die letzte Testaufnahme des 3D-Fensters und die zugehörigen Reglerwerte an Runes Headless-Renderer. Ohne die vorherige Ausführung von `--native` bleibt der Bühnenbereich in der Testaufnahme leer. Die Release-EXE enthält keine Testaufnahme.
-
-## Architektur
-
-Unter `src/ui.rs` und `src/panel.rs` liegen die Startansicht, die Werkzeugleiste und die Bedienelemente für Posen, Ausdrücke, Schieberegler und Bewegungsmodi. `src/host.rs` bindet Runes `LayerHost` in das native Windows-Fenster ein und verarbeitet Größenänderungen, DPI und Eingaben. Die Anwendung verwendet eine festgelegte Revision des Rune-Entwicklungszweigs.
-
-Der Rust-Code in `src` verarbeitet das Format, native Dialoge und das eingebettete Protokoll. Das eingebettete WebView2-Fenster zeichnet die 3D-Bühne über Three.js und enthält die Kameravorschau, die Feineinstellungen und das Federmodell in `web`. Das Studio überträgt Steuerbefehle und Reglerwerte zwischen Rune und dem Bühnenfenster. Die Anwendung lädt die Ressourcen über einen privaten WebView2-Protokollhandler ohne HTTP-Server. Es gibt keine allgemeine Schnittstelle zum Lesen beliebiger Dateipfade aus JavaScript.
-
-Die Lizenzen verwendeter Komponenten findest du in [THIRD_PARTY.txt](docs/THIRD_PARTY.txt) und unter **? → Lizenzen anzeigen**.
+[Komponenten und Lizenzen](docs/THIRD_PARTY.txt)

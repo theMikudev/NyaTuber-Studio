@@ -1,5 +1,5 @@
-//! Native Rune inspector. The renderer acknowledges changes with a fresh
-//! snapshot, so presets, keyboard commands and manual edits share one state.
+//! Native Rune inspector. Presets, keyboard commands and sliders all send
+//! commands to the same controller and display its current values.
 use crate::ui::State;
 use rune::{
     canvas, col, el, row, text, Align, Color, Cursor, Drag, El, LineCap, Phase, Shape, TextStyle,
@@ -9,6 +9,8 @@ use rune::{
 const WIDTH: f32 = 328.;
 const INSET: f32 = 20.;
 const INNER: f32 = WIDTH - 2. * INSET;
+const RADIUS: f32 = 6.5;
+const LENGTH: f32 = INNER - 2. * RADIUS;
 const INK: u32 = 0x192238;
 const LABEL: u32 = 0x40516c;
 const MUTED: u32 = 0x62718a;
@@ -373,8 +375,6 @@ fn readout(id: &str, value: i32) -> String {
 }
 
 fn slider(s: &State, (id, name, min, max): Field) -> El {
-    const RADIUS: f32 = 6.5;
-    const LENGTH: f32 = INNER - 2. * RADIUS;
     let value = s
         .control
         .get(id)
@@ -564,14 +564,24 @@ fn chip(name: &'static str, command: &'static str, icon: &str, selected: Option<
 }
 
 fn jiggle(s: &State) -> El {
+    // Keep the 100% label centred on the physical tick, a third of the
+    // distance between the two knob positions.
+    let normal = RADIUS + LENGTH / 3.;
     let scale = row()
-        .w_full()
+        .w(INNER)
         .h(16.)
         .center_y()
-        .justify_between()
-        .child(label("0 % Aus", 11.5, 500., MUTED))
-        .child(label("100 % Normal", 11.5, 600., TEAL))
-        .child(label("300 % extrem", 11.5, 500., 0xb01a5a));
+        .child(label("0 % Aus", 11.5, 500., MUTED).w(normal - 42.))
+        .child(
+            label("100 % normal", 11.5, 600., TEAL)
+                .w(84.)
+                .align(Align::Center),
+        )
+        .child(
+            label("300 % extrem", 11.5, 500., 0xb01a5a)
+                .grow(1.)
+                .align(Align::End),
+        );
     let preview = row()
         .w_full()
         .h(30.)
@@ -957,6 +967,7 @@ mod tests {
             let normal = x + 6.5 + (w - 13.) / 3.;
             assert!((mark + width / 2. - normal).abs() <= 1.);
             ui.pointer_down(normal, y + h / 2.);
+            ui.frame(1. / 60.);
             ui.pointer_up(normal, y + h / 2.);
             ui.frame(1. / 60.);
             assert_eq!(ui.state.command.take(), Some(format!("{key}:100")));

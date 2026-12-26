@@ -193,7 +193,12 @@ impl Renderer {
             .par_iter_mut()
             .zip(&scene.vertices)
             .zip(&self.source)
-            .for_each(|((out, v), &(p, n))| {
+            .enumerate()
+            .for_each(|(i, ((out, v), &(p, n)))| {
+                // In the moving view, skip skinning vertices unused by the smaller list.
+                if frame.preview && !scene.visible[i] {
+                    return;
+                }
                 let mut xyz = Vec4::ZERO;
                 let mut normal = Vec4::ZERO;
                 let mut influence = 0.;

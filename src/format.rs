@@ -837,6 +837,59 @@ mod tests {
     }
 
     #[test]
+    fn native_stage_preserves_silhouette_and_transparent_edges() {
+        use crate::{
+            render::{Frame, Renderer, View},
+            scene::Scene,
+        };
+        let mut scene = Scene::read(&sample(|_, _| {})).unwrap();
+        scene.rig.update();
+        let mut view = View {
+            center: glam::Vec3::new(0.5, 0.5, 0.),
+            ..View::default()
+        };
+        let mut renderer = Renderer::default();
+        for aa in [false, true] {
+            let frame = Frame {
+                width: 93,
+                height: 125,
+                transparent: true,
+                preview: false,
+                aa,
+            };
+            let image = renderer.draw(&scene, view, frame);
+            assert_eq!(image.len(), 93 * 125 * 4);
+            let area = image.chunks_exact(4).filter(|p| p[3] > 0).count();
+            assert!((1900..2400).contains(&area), "{area}");
+            assert!(image
+                .chunks_exact(4)
+                .filter(|p| p[3] > 0)
+                .all(|p| p[..3] == [255, 255, 255]));
+            assert_eq!(
+                image,
+                renderer.draw(
+                    &scene,
+                    view,
+                    Frame {
+                        preview: true,
+                        ..frame
+                    }
+                )
+            );
+            view.yaw = std::f32::consts::PI;
+            let reverse = renderer.draw(&scene, view, frame);
+            assert_ne!(reverse, image);
+            assert!(reverse.chunks_exact(4).any(|p| p[3] != 0));
+            view.yaw = 0.;
+            scene.rig.lift(3.);
+            scene.rig.update();
+            assert!(renderer.draw(&scene, view, frame).iter().all(|v| *v == 0));
+            scene.rig.reset();
+            scene.rig.update();
+        }
+    }
+
+    #[test]
     fn header_roundtrip_and_borrowed_slice() {
         let model = sample(|_, _| {});
         let data = encode("Mieze 🐾", &model).unwrap();

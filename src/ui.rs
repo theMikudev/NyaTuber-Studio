@@ -355,9 +355,9 @@ fn camera_card(s: &State) -> El {
 }
 fn viewport(s: &State, width: f32, height: f32) -> El {
     let mut stage = col()
-        .key("viewport")
-        .grow(1.)
-        .h_full()
+        .key("stage")
+        .w_full()
+        .h(if s.clean { height } else { height - 62. })
         .cursor(Cursor::Grab)
         .pixels(&s.stage)
         .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
@@ -389,7 +389,7 @@ fn viewport(s: &State, width: f32, height: f32) -> El {
             tx.instant();
         });
     if s.clean {
-        return stage.w_full();
+        return stage;
     }
     let mut tools = row()
         .center_y()
@@ -411,7 +411,7 @@ fn viewport(s: &State, width: f32, height: f32) -> El {
         }
         tools = tools.child(button(cmd, label, false, active, false));
     }
-    stage = stage.child(tools.absolute(14., height - 59.));
+
     if s.camera {
         stage = stage.child(camera_card(s));
     }
@@ -424,7 +424,14 @@ fn viewport(s: &State, width: f32, height: f32) -> El {
                 .absolute(14., height - 105.),
         );
     }
-    stage
+    col().key("viewport").grow(1.).h_full().child(stage).child(
+        row()
+            .w_full()
+            .h(62.)
+            .center()
+            .fill(Color::srgb(0xf2f7fc))
+            .child(tools),
+    )
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -477,10 +484,10 @@ pub fn preview() {
         studio.tick(s, 0.28);
         s.stage.set(
             852,
-            716,
+            654,
             studio.draw(Frame {
                 width: 852,
-                height: 716,
+                height: 654,
                 preview: false,
                 aa: true,
                 transparent: false,

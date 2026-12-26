@@ -130,7 +130,7 @@ impl Desktop {
         let dims = self.window.inner_size().to_logical::<f32>(scale);
         let mut size = Vec2::new(dims.width, dims.height);
         if !self.host.state().clean {
-            size -= Vec2::new(328., 64.);
+            size -= Vec2::new(328., 126.);
         }
         size = size.max(Vec2::ONE);
         studio.dirty |= size != self.size;

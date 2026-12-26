@@ -27,6 +27,7 @@ pub struct Scene {
     pub(crate) targets: Vec<Target>,
     pub(crate) full: Vec<[u32; 3]>,
     pub(crate) preview: Vec<[u32; 3]>,
+    pub(crate) visible: Vec<bool>,
 }
 fn v3(b: &[u8]) -> Vec3 {
     Vec3::new(float(b), float(&b[4..]), float(&b[8..]))
@@ -121,7 +122,12 @@ impl Scene {
                     }
                 }
             }
+            let mut visible = vec![false; vertices.len()];
+            for &i in preview.iter().flatten() {
+                visible[i as usize] = true;
+            }
             Ok(Self {
+                visible,
                 rig,
                 vertices,
                 targets,

@@ -33,10 +33,17 @@ opt-level = 3
 opt-level = 2
 
 [profile.preview]
+strip = "symbols"
 inherits = "dev"
 opt-level = 2
 [profile.preview.package."*"]
 opt-level = 0
+
+[profile.preview.package.glam]
+opt-level = 3
+
+[profile.preview.package.png]
+opt-level = 2
 
 [profile.dev]
 debug = 0

@@ -70,10 +70,12 @@ jobs:
       - run: rustup update stable --no-self-update
       - run: cargo +stable test --locked --features preview
       - run: cargo +stable build --locked --features preview --profile preview
+      - run: tar -C target/preview -cJf Preview-Linux.tar.xz NyaTuber-Studio
       - uses: actions/upload-artifact@v4
         with:
           name: Preview-Linux
-          path: target/preview/NyaTuber-Studio
+          path: Preview-Linux.tar.xz
+          compression-level: 0
           if-no-files-found: error
   release:
     needs: [verify, preview]

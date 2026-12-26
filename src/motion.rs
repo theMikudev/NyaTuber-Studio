@@ -179,13 +179,23 @@ impl Motion {
         }
     }
 
+    // Fit one full idle performance into each four-hop turn. Only the
+    // authored tracks are retimed. Gravity and springs use real seconds.
+    fn clip_rate(&self) -> f64 {
+        if self.looping() {
+            IDLE_DURATION / jump::DURATION
+        } else {
+            1.0
+        }
+    }
+
     /// The caller can suppress idle blinking during manual eye control.
     pub fn blink_age(&self) -> Option<f32> {
         if self.strength(Group::Posture) == 0.0 {
             return None;
         }
         clip::data().blinks.iter().find_map(|&start| {
-            let age = self.time - start;
+            let age = (self.time - start).rem_euclid(IDLE_DURATION) / self.clip_rate();
             (0.0..1.0).contains(&age).then_some(age as f32)
         })
     }
@@ -279,7 +289,7 @@ impl Motion {
             return;
         }
         let dt = f64::from(dt);
-        self.time = (self.time + dt) % IDLE_DURATION;
+        self.time = (self.time + self.clip_rate() * dt) % IDLE_DURATION;
         for recent in &mut self.impulses {
             recent.retain_mut(|pulse| {
                 pulse.age += dt;
