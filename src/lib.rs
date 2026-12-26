@@ -59,3 +59,7 @@ pub fn pack(path: &Path, output: &Path, name: &str) -> Result<(), String> {
         File::create_new(output).map_err(|e| format!("Kann die Zieldatei nicht anlegen. {e}"))?;
     file.write_all(&packed).map_err(|e| e.to_string())
 }
+
+pub mod render;
+pub mod rig;
+pub mod scene;

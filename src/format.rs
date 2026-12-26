@@ -112,6 +112,13 @@ fn chunk<'a>(bytes: &mut &'a [u8], kind: &[u8; 4], limit: usize) -> Check<&'a [u
 }
 
 fn validate_glb(bytes: &[u8]) -> Check<()> {
+    geometry(bytes, |_, _| Ok(()))
+}
+
+pub(crate) fn geometry<T>(
+    bytes: &[u8],
+    consume: impl FnOnce(&Value, &[Accessor<'_>]) -> Check<T>,
+) -> Check<T> {
     if bytes.len() > MAX_GLB_BYTES {
         return Err("Das GLB ist größer als 128 MiB.".into());
     }
@@ -152,7 +159,8 @@ fn validate_glb(bytes: &[u8]) -> Check<()> {
     let meshes = required(&doc, "meshes", 2048)?;
     let joint_count = validate_rig(&doc, nodes, meshes.len(), &accessors)?;
     let shapes = validate_meshes(&doc, meshes, joint_count, &accessors)?;
-    validate_animations(&doc, nodes, &shapes, &accessors)
+    validate_animations(&doc, nodes, &shapes, &accessors)?;
+    consume(&doc, &accessors)
 }
 
 // Check actual URI fields even if hidden inside metadata or optional extensions.
@@ -247,7 +255,7 @@ const U16: usize = 5123;
 const U32: usize = 5125;
 const F32: usize = 5126;
 
-struct Accessor<'a> {
+pub(crate) struct Accessor<'a> {
     data: &'a [u8],
     kind: &'a str,
     component: usize,
@@ -257,7 +265,7 @@ struct Accessor<'a> {
 }
 
 impl Accessor<'_> {
-    fn rows(&self) -> impl Iterator<Item = &[u8]> {
+    pub(crate) fn rows(&self) -> impl Iterator<Item = &[u8]> {
         self.data.chunks_exact(self.width)
     }
     fn float(&self, kind: &str) -> bool {
@@ -273,7 +281,7 @@ impl Accessor<'_> {
             && self.count.is_multiple_of(3)
             && self.unsigned().all(|i| i < vertex_count)
     }
-    fn unsigned(&self) -> impl Iterator<Item = usize> + '_ {
+    pub(crate) fn unsigned(&self) -> impl Iterator<Item = usize> + '_ {
         let size = match self.component {
             U8 => 1,
             U16 => 2,
@@ -291,11 +299,11 @@ fn unsigned(bytes: &[u8]) -> usize {
     }
 }
 
-fn float(bytes: &[u8]) -> f32 {
+pub(crate) fn float(bytes: &[u8]) -> f32 {
     f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
 }
 
-// The WebGL reader consumes packed typed arrays from the BIN chunk. Validate
+// The renderer consumes packed rows from the BIN chunk. Validate
 // the logical total as well: several accessors can reference the same bytes.
 fn read_accessors<'a>(doc: &'a Value, bin: &'a [u8]) -> Check<Vec<Accessor<'a>>> {
     let mut views = Vec::new();

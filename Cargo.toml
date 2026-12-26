@@ -1,6 +1,6 @@
 [package]
 name = "nyatuber-studio"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 publish = false
 default-run = "NyaTuber-Studio"
@@ -11,18 +11,32 @@ path = "src/main.rs"
 
 [dependencies]
 serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+glam = "0.30"
+rayon = "1.11"
+png = "0.18"
 crc32fast = "1"
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = ["full-runtime", "embedded-sans", "uber-shaders", "cpu-boot", "x11"] }
 
 [target.'cfg(windows)'.dependencies]
-wry = "0.53"
+windows = { version = "0.61.3", features = ["Win32_Foundation", "Win32_System_Com", "Win32_Media_MediaFoundation"] }
+windows-core = "0.61.2"
 tao = "0.34"
 rfd = { version = "0.15", default-features = false }
 windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
 
 [profile.release]
 strip = "symbols"
-opt-level = "s"
+opt-level = 3
+
+[profile.release.package."*"]
+opt-level = 2
+
+[profile.preview]
+inherits = "dev"
+opt-level = 2
+[profile.preview.package."*"]
+opt-level = 0
 
 [profile.dev]
 debug = 0
