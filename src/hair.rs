@@ -280,7 +280,12 @@ fn clearance_angles(lock: Vec3, hinge: Vec3, curl: Vec3, tip: Vec3) -> [f32; 2] 
     };
     let depth = smooth(0.160, 0.207, -lock.z);
     let nape = smooth(0.170, 0.108, lock.x - hinge.x) * depth;
-    let near = 12.4 * smooth(0.335, 0.304, curl.x - lock.x);
+    // Don't snap the tip between two extremes on a small side-to-side
+    // motion. A short lock or a tail already behind it needs less room.
+    let near = 12.4
+        * smooth(0.362, 0.288, curl.x - lock.x)
+        * smooth(0.166, 0.200, lock.y - hinge.y)
+        * smooth(-0.203, -0.020, tip.z - lock.z);
     let yaw = smooth(-0.004, 0.058, tip.z - lock.z);
     let arc = (1. - yaw) * near + yaw * (8. + 9. * smooth(0.310, 0.204, tip.x - lock.x));
     [22. * nape, arc * (1. - nape) - 12. * nape]

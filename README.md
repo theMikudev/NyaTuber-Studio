@@ -17,6 +17,14 @@ Für Modelle mit eingebetteten Malflächen und Cel-Paletten brauchst du **Studio
 
 Wenn die Datei den Gruß enthält, erscheint **Pfoten** rechts neben **Pose**. Ein Klick spielt die Schleife mit V-Zeichen, Katzenpfoten und Winken ab. Mit **P** hältst du sie an. Ein weiterer Klick auf **Pfoten** beendet die Wiedergabe. Die vier Jiggle-Regler funktionieren auch während des Grußes. Für die eigene Mimik beendest du den Clip oder wählst einen Ausdruck.
 
+## Haare und Kleidung
+
+Öffne mit einer Figur mit Stoffdaten **Körper → Bewegung und Stoff im Detail**. Ab **0.7.0** findest du dort Regler für Ärmel, Rock, Bänder und Krawatte. Mit **0 %** schaltest du den jeweiligen freien Schwung aus. Feste Nähte und die Anpassung an gebeugte Gliedmaßen bleiben erhalten. **100 %** ergibt die volle im Modell vorgesehene Bewegung.
+
+Für einen direkten Vergleich drückst du **L**, hältst kurz nach dem Absprung mit **P** an und ziehst den Ärmelregler auf null und wieder zurück. Im Gruß **Pfoten** siehst du die Bewegung beim Anheben der Hände. Mit **Haare** steuerst du die Zöpfe und Stirnlocken. Ihre Spitzen reagieren verzögert auf Drehung, Sprung und Landung. Beim Wenden weicht der Schweif den langen Haaren aus.
+
+Der Stoff folgt beweglichen Ankern mit gedämpften Federn. Die gewählten Falten, Richtungen und Bewegungsgrenzen sind im Modell gespeichert. Hierfür brauchst du eine entsprechend vorbereitete Datei. Bei älteren Modellen bleiben die bisherigen Bedienelemente erhalten.
+
 ## Jiggle
 
 Bei entsprechend vorbereiteten Modellen zeigt Studio ab **0.6.0** unter den vier Federungen einen separaten Schieber **Brustgröße**. Die Skala reicht von **65 bis 150 %**. Bei **100 %** bleibt die modellierte Ausgangsform erhalten. Darüber nimmt die Absenkung sanft zu. Körper, Oberteil, Träger und Krawatte verwenden denselben Wert. Die Einstellung wirkt auch im Bewegungstest, beim Gruß und in der Pause. **R** stellt die Größe und die übrigen Einstellungen zurück.

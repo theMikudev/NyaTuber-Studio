@@ -158,6 +158,24 @@ Der Schieber **Brustgröße** erscheint nur bei Modellen mit allen drei Formschl
 
 Diese drei Werte gelten zusätzlich zu den Federungen. Die Absenkung ergibt sich aus der Geometrie des Modells. Die Prozentzahl steuert die Form und ist kein gemessenes Volumen.
 
+### Stoff und Haarbewegung ab Studio 0.7.0
+
+Das optionale Objekt `asset.extras.fabric` ergänzt das Profil um die Geometrie eines zweilagigen Ärmelpaars und eines Rocks mit 16 Falten. Mit dieser Angabe wertet Studio die beweglichen Anker in der aktuellen Pose aus. In der Live-Datei bleibt die zusätzliche Dynamik ungebacken. Beim Gruß berechnet Studio die mit `hairFlow` verknüpften Helfer erneut aus den Steuerknochen. Für einen reinen GLB-Player können die fertigen Bewegungen in einem separaten Clip gebacken werden.
+
+| Feld | Inhalt |
+| --- | --- |
+| `version` | Ganzzahl 1 |
+| `sleeves` | Zwei Einträge, zuerst .L, dann .R. Jeder hat `tip` in Metern, `axes` mit drei orthonormalen Richtungen im Binderaum und `limit` sowie `raised` mit je vier Verstärkungen von 0 bis 1. |
+| `hem` | 16 Einträge in der Reihenfolge `pleat.01` bis `pleat.16`, vorn beginnend zur linken Körperseite. Jeder enthält `tip`, `angles` mit drei lokalen XYZ-Winkelfolgen in Grad für Hub, radiale Bewegung und Drehung sowie `reserve` von 0 bis 1 für den verbleibenden Schwung beim Beinheben. |
+| `ribbons` | 1 bis 24 Einträge mit `name`, einem Anker `parent`, `tip`, `hz` von 1 bis 8 sowie `travel` und `flare` als lokale XYZ-Winkel in Grad. Erlaubte Gelenkpräfixe sind `sleeve_ribbon.`, `waist_ribbon.`, `ribbon.` und `tie.`. |
+| `response` | Optionale Verstärkungen. Felder ohne Wert verwenden 1. `hair` liegt zwischen 0 und 1,3. `hairSpeed` liegt zwischen 0,8 und 1,25. `sleeves`, `hem`, `ribbons` und `tie` liegen zwischen 0 und 1. |
+
+Alle Anker verwenden glTF-Bindekoordinaten mit Y nach oben. Jede Komponente darf bis zu vier Meter vom Ursprung abweichen. Die Winkel je Komponente sind auf 20 Grad am Rock und 35 Grad an Bändern begrenzt. Ein kleineres `hairSpeed` verlängert den Nachlauf. Die Parameter verändern den zusätzlichen Bewegungsanteil. Die im Studio einstellbaren Werte wirken darauf. Die Bewegungsrichtungen und Abstände der Kollisionskorrekturen sind auf das AOI-Skelett und seine Proportionen abgestimmt.
+
+Jeder Ärmel benötigt die vier Paare `BellSide`, `BellFront`, `BellLength` und `BellRipple`. Ergänze jeweils `Pos` und `Neg` vor dem Seitenkürzel, etwa `BellSidePos.L` und `BellSideNeg.L`. Die Seitenbewegung und der Vorlauf teilen sich einen begrenzten Bewegungsradius. Oberarm und Naht bleiben in allen Formen verankert.
+
+Die Vorschau aus dem Linux-Job kann mit `--trace Modell.nyatube Ordner` die eingeblendete Figur mit 48 Abtastungen pro Sekunde aufzeichnen. Sie liefert nach einem vollständigen Vorlauf die Hautmatrizen in Spaltenreihenfolge, die tatsächlichen Formgewichte und die Bewegungsimpulse. Der letzte Abtastpunkt wiederholt den Beginn. Die Matrizen enthalten auch die Anpassung an die Haltung.
+
 ### Größenlimits
 
 | Bereich | Höchstwert |
