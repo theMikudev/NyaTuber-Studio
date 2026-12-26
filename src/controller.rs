@@ -19,6 +19,14 @@ const LEVELS: [(&str, &str); 8] = [
     ("Krawatte", "Krawatte"),
 ];
 const AXES: [&str; 3] = ["x", "y", "z"];
+// The static fit is independent of motion amplitude. At the design size
+// the stored basis is unchanged. Gravity grows gradually above that point.
+fn fit(value: i32) -> [f32; 3] {
+    let v = value.clamp(65, 150) as f32 - 100.;
+    let large = v.max(0.) / 50.;
+    [(-v).max(0.) / 35., large, large * large]
+}
+
 pub struct Studio {
     pub scene: Scene,
     pub view: View,
@@ -33,6 +41,7 @@ pub struct Studio {
 }
 impl Studio {
     pub fn new(scene: Scene, s: &mut State) -> Self {
+        s.has_size = scene.has_size();
         let axes = vec![[0; 3]; scene.rig.names.len()];
         let mut this = Self {
             scene,
@@ -103,6 +112,12 @@ impl Studio {
         self.face.wave(solo.then_some(self.part));
     }
     fn control(&mut self, s: &mut State, id: &str, value: i32) {
+        if id == "bust-size" {
+            if s.has_size {
+                s.control.insert(id.into(), value.clamp(65, 150));
+            }
+            return;
+        }
         // The four spring gains and individual iris strengths apply to the
         // recording too. Manual pose edits return control to the user.
         if !id.starts_with("jiggle-") && id != "detail" {
@@ -161,6 +176,9 @@ impl Studio {
                 self.axes.fill([0; 3]);
                 self.view = View::default();
                 s.control.clear();
+                if s.has_size {
+                    s.control.insert("bust-size".into(), 100);
+                }
                 s.pose = "rest".into();
                 s.weights = false;
                 self.mood(s, "plain");
@@ -383,10 +401,35 @@ impl Studio {
         self.view.weights = (show && s.weights).then_some(self.bone);
         if self.dirty {
             self.pose(s);
+            if s.has_size {
+                let [small, full, gravity] = fit(s.value("bust-size"));
+                let b = &mut self.scene.rig;
+                b.weight("BustSmall", small);
+                b.weight("BustFull", full);
+                b.weight("BustGravity", gravity);
+            }
         }
     }
     pub fn draw(&mut self, frame: Frame) -> Vec<u8> {
         self.dirty = false;
         self.renderer.draw(&self.scene, self.view, frame)
+    }
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::*;
+    #[test]
+    fn size_keeps_the_basis_at_one_hundred_and_adds_quadratic_drop() {
+        assert_eq!(fit(i32::MIN), [1., 0., 0.]);
+        assert_eq!(fit(65), [1., 0., 0.]);
+        assert_eq!(fit(100), [0.; 3]);
+        assert_eq!(fit(125), [0., 0.5, 0.25]);
+        assert_eq!(fit(150), [0., 1., 1.]);
+        assert_eq!(fit(i32::MAX), [0., 1., 1.]);
+        for v in 65..=150 {
+            let [small, full, gravity] = fit(v);
+            assert!(small * full == 0. && gravity <= full);
+        }
     }
 }

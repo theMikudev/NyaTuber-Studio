@@ -124,6 +124,20 @@ fn stills(studio: &mut Studio, state: &mut State, folder: &Path) -> Result<(), S
         save(studio, folder, &iris, [1080, 600])?;
         report.insert(iris, weights(studio));
     }
+    if state.has_size {
+        for size in [65, 100, 125, 150] {
+            studio.command(state, "reset");
+            studio.command(state, "motion:off");
+            studio.command(state, &format!("control:bust-size:{size}"));
+            studio.view.center = Vec3::new(0.0, 1.22, 0.);
+            studio.view.zoom = 1.65;
+            studio.view.yaw = 0.87;
+            studio.tick(state, 0.);
+            let tag = format!("fit-{size}");
+            save(studio, folder, &tag, [864, 1024])?;
+            report.insert(tag, weights(studio));
+        }
+    }
     if studio.scene.has_greeting() {
         studio.command(state, "reset");
         studio.command(state, "greeting");
@@ -133,6 +147,13 @@ fn stills(studio: &mut Studio, state: &mut State, folder: &Path) -> Result<(), S
         studio.tick(state, 6.25);
         save(studio, folder, "greeting", [1080, 900])?;
         report.insert("greeting".into(), weights(studio));
+        if state.has_size {
+            studio.command(state, "motion:pause");
+            studio.command(state, "control:bust-size:125");
+            studio.command(state, "jiggle-reset");
+            studio.tick(state, 0.);
+            report.insert("greeting-fit".into(), weights(studio));
+        }
     }
     let bytes = serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?;
     fs::write(folder.join("weights.json"), bytes)

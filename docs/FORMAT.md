@@ -138,6 +138,26 @@ Studio bietet für einen eingebetteten Clip namens `AOI | 07 Pfoten` eine zusät
 
 Die optionalen Ziele `Cheer.L` und `Cheer.R` heben die Unterlider beim Lächeln. `Joy.L` und `Joy.R` übernehmen den Bogen beim Lidschluss. Das Studio mischt die beiden Formen pro Auge unabhängig von der Stärke der Irisfederung.
 
+### Dichte Haarführung und Passform ab Studio 0.6.0
+
+Zusätzliche Gelenke eines Skins können mit `node.extras.hairFlow` die lokale Biegung aus bis zu vier Steuerknoten übernehmen. Jede Zeile enthält einen **Knotenindex** und einen Anteil größer als 0 und höchstens 1. Keine Quelle darf doppelt vorkommen. Die Anteile ergeben zusammen höchstens 1. Als Quellen dienen ausschließlich die bestehenden Gelenke `twin.01…08` und `fringe.01…02` der beiden Seiten. Die benötigten Hauptgelenke bleiben direkte Kinder wie im Abschnitt Gelenkhierarchie beschrieben.
+
+```json
+{"name":"flow.05.L","extras":{"hairFlow":[[18,0.375],[19,0.0625]]}}
+```
+
+Der Renderer berechnet die Drehung relativ zur Bindepose, interpoliert sie sphärisch vom neutralen Winkel zum Ziel und überträgt sie in die lokalen Bindungsachsen des Hilfsgelenks. Die Reihenfolge der Einträge bestimmt die Reihenfolge der Drehungen. Manuelle Korrekturen kommen zuletzt. Enthält der Pfoten-Clip Rotationskanäle für Hilfsgelenke, spielt Studio die bereits berechneten Bewegungen direkt ab. Zeichne in diesem Fall alle benötigten Hilfsdrehungen auf.
+
+Der Schieber **Brustgröße** erscheint nur bei Modellen mit allen drei Formschlüsseln `BustSmall`, `BustFull` und `BustGravity`. Verwende dieselben Namen auf allen beteiligten Netzen und speichere ihre Deltas relativ zur Ausgangsform. Für den Prozentwert `s` von 65 bis 150 gelten die folgenden Gewichte.
+
+| Form | Gewicht |
+| --- | --- |
+| `BustSmall` | `max(0, (100 − s) / 35)` |
+| `BustFull` | `max(0, (s − 100) / 50)` |
+| `BustGravity` | Quadrat des Gewichts von `BustFull` |
+
+Diese drei Werte gelten zusätzlich zu den Federungen. Die Absenkung ergibt sich aus der Geometrie des Modells. Die Prozentzahl steuert die Form und ist kein gemessenes Volumen.
+
 ### Größenlimits
 
 | Bereich | Höchstwert |

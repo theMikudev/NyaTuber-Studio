@@ -19,14 +19,16 @@ Wenn die Datei den Gruß enthält, erscheint **Pfoten** rechts neben **Pose**. E
 
 ## Jiggle
 
+Bei entsprechend vorbereiteten Modellen zeigt Studio ab **0.6.0** unter den vier Federungen einen separaten Schieber **Brustgröße**. Die Skala reicht von **65 bis 150 %**. Bei **100 %** bleibt die modellierte Ausgangsform erhalten. Darüber nimmt die Absenkung sanft zu. Körper, Oberteil, Träger und Krawatte verwenden denselben Wert. Die Einstellung wirkt auch im Bewegungstest, beim Gruß und in der Pause. **R** stellt die Größe und die übrigen Einstellungen zurück.
+
 | Regler | Wirkung |
 | --- | --- |
 | Augen | Skaliert die Welle von Pupille, Iris und Reflexen. Das Lid behält seinen eigenen Verlauf. Mit **W** die Welle bei offenen Augen auslösen. |
 | Bauch | Steuert die Verformung unterhalb des Oberteils. |
 | Beine | Regelt die beiden Oberschenkel gemeinsam. Die Seiten reagieren beim Gewichtswechsel unterschiedlich. |
-| Brust / Oberweite | Steuert die Bewegung von Oberkörper und eng anliegenden Kleidungsstücken. |
+| Brustfederung bzw. Brust / Oberweite | Steuert die Bewegung von Oberkörper und eng anliegenden Kleidungsstücken. |
 
-**0 %** schaltet die jeweilige Federung vollständig aus. Die normale Pose und Gelenkbewegung bleiben erhalten. **100 %** ist die Standardstärke. Oberhalb der Markierung bis **300 %** kannst du die Bewegung gezielt überzeichnen. Extreme Kombinationen mit manuellen Gelenkwinkeln können Stoff und Konturen überschneiden. **Jiggle auf 100 % setzen** stellt nur diese vier Regler zurück.
+**0 %** schaltet die jeweilige Federung vollständig aus. Die normale Pose und Gelenkbewegung bleiben erhalten. **100 %** ist die Standardstärke. Oberhalb der Markierung bis **300 %** kannst du die Bewegung gezielt überzeichnen. Extreme Kombinationen mit manuellen Gelenkwinkeln können Stoff und Konturen überschneiden. **Jiggle zurück** bzw. **Jiggle auf 100 % setzen** stellt nur diese vier Regler zurück. Deine eingestellte Größe bleibt dabei erhalten.
 
 Die tatsächlich sichtbare Strecke hängt vom Modell ab. Die aktualisierte AOI-Datei hat deutlich größere Verformungen an Bauch, Oberschenkeln und Oberkörper. Ältere Dateien behalten ihre ursprünglichen Formschlüssel.
 
@@ -45,6 +47,8 @@ Die tatsächlich sichtbare Strecke hängt vom Modell ab. Die aktualisierte AOI-D
 | Transparentes PNG exportieren | **PNG speichern**, 2.400 Pixel an der langen Seite |
 
 Unter **Körper und Bewegung im Detail** regelst du Haare, Schweif, Ohren, Krawatte und Haltung. **An** lässt die Grundbewegung laufen. **Pause** hält die aktuelle Bewegung fest. **Aus** beendet den Sprungtest und schaltet die zusätzlichen Körperbewegungen aus.
+
+Bei Modellen mit `hairFlow` verteilt das Studio eine Drehung auf mehrere Gelenke je Strähne. Für einen weichen Bogen steuerst du weiter die Zöpfe unter **Körper**. Unter **Rig** kannst du zusätzlich einzelne Segmente der äußeren Strähnen, der inneren Haarlage und der seitlichen Locken drehen.
 
 Unter **Gesicht → Augen und Mund im Detail** kannst du die Welle für jedes der 52 Augendetails einzeln testen. Acht Laufrichtungen, Solo und Zeitlupe stehen zur Verfügung. Voreingestellt sind die Welle nach unten und 97 % Federweg je Detail. Die fünf Vokale steuern die Mundform.
 

@@ -449,6 +449,36 @@ fn acc<'a>(all: &'a [Accessor<'a>], reference: &Value, name: &str) -> Check<&'a 
     Ok(&all[index(reference, all.len(), name)?])
 }
 
+// Node indices, not positions in skin.joints. The order of the pairs
+// determines the order of the helper's local rotations.
+pub(crate) fn hair_flow(node: &Value) -> Check<Vec<(usize, f32)>> {
+    let extra = &node["extras"];
+    if extra.get("hairFlow").is_none() {
+        return Ok(Vec::new());
+    }
+    let mut inputs = Vec::new();
+    let mut total = 0.;
+    for pair in required(extra, "hairFlow", 4)? {
+        let Some([source, amount]) = pair.as_array().map(Vec::as_slice) else {
+            return Err("hairFlow erwartet Paare aus Knotenindex und Anteil.".into());
+        };
+        let source = uint(source, "hairFlow")?;
+        let amount = amount
+            .as_f64()
+            .filter(|&f| f <= 1. && (f as f32) > 0.)
+            .ok_or("Jeder hairFlow-Anteil muss größer als 0 und höchstens 1 sein.")?;
+        total += amount;
+        if total > 1.00001 || inputs.iter().any(|&(id, _)| id == source) {
+            return Err(
+                "hairFlow darf jede Quelle nur einmal und insgesamt höchstens 100 % verwenden."
+                    .into(),
+            );
+        }
+        inputs.push((source, amount as f32));
+    }
+    Ok(inputs)
+}
+
 fn validate_rig(
     doc: &Value,
     nodes: &[Value],
@@ -552,12 +582,32 @@ fn validate_rig(
     if index(&skin["skeleton"], nodes.len(), "skeleton")? != root {
         return Err("Das Skelett muss mit „root“ beginnen.".into());
     }
+    let mut protected = HashSet::from([root]);
+    let mut controls = HashSet::new();
     for (p, c) in required_joints() {
         let i = *joints
             .get(c.as_str())
             .ok_or_else(|| format!("Das benötigte Gelenk „{c}“ fehlt."))?;
         if parent[i] != joints.get(p.as_str()).copied() {
             return Err(format!("Das Gelenk „{c}“ muss direkt unter „{p}“ liegen."));
+        }
+        protected.insert(i);
+        if c.starts_with("twin.") || c.starts_with("fringe.") {
+            controls.insert(i);
+        }
+    }
+    for (i, node) in nodes.iter().enumerate() {
+        let flow = hair_flow(node)?;
+        if flow.is_empty() {
+            continue;
+        }
+        if !bone_ids.contains(&i) || protected.contains(&i) {
+            return Err("Nur zusätzliche Hilfsgelenke dürfen hairFlow verwenden.".into());
+        }
+        if flow.iter().any(|(source, _)| !controls.contains(source)) {
+            return Err(
+                "hairFlow darf nur auf die Steuerknoten der Zöpfe und des Ponys verweisen.".into(),
+            );
         }
     }
     for (&name, &i) in &joints {
@@ -952,6 +1002,82 @@ mod tests {
             glb.extend(body);
         }
         glb
+    }
+
+    #[test]
+    fn hair_flow_requires_distinct_positive_fractions_in_declared_order() {
+        let parse = |value: Value| hair_flow(&json!({"extras":{"hairFlow":value}}));
+        assert!(hair_flow(&json!({})).unwrap().is_empty());
+        assert_eq!(
+            parse(json!([[8, 0.25], [4, 0.5], [1, 0.1], [2, 0.15]])).unwrap(),
+            vec![(8, 0.25), (4, 0.5), (1, 0.1), (2, 0.15)]
+        );
+        assert!(parse(json!([[1, 0.5], [2, 0.500009]])).is_ok());
+        for bad in [
+            Value::Null,
+            json!([]),
+            json!([[0]]),
+            json!([[0, 1, 1]]),
+            json!([[-1, 1]]),
+            json!([[0.5, 1]]),
+            json!([[0, "1"]]),
+            json!([[0, 0]]),
+            json!([[0, -0.1]]),
+            json!([[0, 1.000001]]),
+            json!([[8, 0.5], [8, 0.1]]),
+            json!([[8, 0.5], [2, 0.50002]]),
+            json!([[0, 0.1], [1, 0.1], [2, 0.1], [3, 0.1], [4, 0.1]]),
+        ] {
+            assert!(parse(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn hair_flow_only_drives_extra_joints_from_standard_hair_controllers() {
+        let model = |target: &str, source: &str| {
+            sample(|doc, bin| {
+                let count = doc["skins"][0]["joints"].as_array().unwrap().len();
+                let nodes = doc["nodes"].as_array_mut().unwrap();
+                let helper = nodes.len();
+                nodes.push(json!({"name":"twin.09.L"}));
+                let find = |name: &str| {
+                    nodes
+                        .iter()
+                        .position(|n| n["name"] == name)
+                        .unwrap_or(nodes.len())
+                };
+                let (head, target, source) = (find("head"), find(target), find(source));
+                nodes[head]["children"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!(helper));
+                nodes[target]["extras"]["hairFlow"] = json!([[source, 1]]);
+                let ids = doc["skins"][0]["joints"].as_array_mut().unwrap();
+                ids.insert(0, json!(helper)); // skin slot 0, after the mesh in nodes
+                bin.resize(bin.len().next_multiple_of(4), 0);
+                let start = bin.len();
+                bin.extend_from_within(..64);
+                bin.extend_from_within(..count * 64);
+                doc["buffers"][0]["byteLength"] = json!(bin.len());
+                doc["bufferViews"][0]["byteOffset"] = json!(start);
+                doc["bufferViews"][0]["byteLength"] = json!((count + 1) * 64);
+                doc["accessors"][0]["count"] = json!(count + 1);
+            })
+        };
+        for source in ["twin.01.L", "twin.08.R", "fringe.01.R", "fringe.02.L"] {
+            let glb = model("twin.09.L", source);
+            let mut scene = crate::scene::Scene::read(&glb).unwrap();
+            scene.rig.tilt(source, 0., 0., 90.);
+            scene.rig.update();
+            let axis = scene.rig.matrices[0].transform_vector3(glam::Vec3::X);
+            assert!(axis.distance(glam::Vec3::Y) < 1e-5);
+        }
+        for source in ["head", "root", "Test", "twin.09.L", "unknown"] {
+            assert!(encode("Test", &model("twin.09.L", source)).is_err());
+        }
+        for target in ["head", "root", "Test", "twin.01.R", "fringe.02.L"] {
+            assert!(encode("Test", &model(target, "fringe.01.L")).is_err());
+        }
     }
 
     #[test]

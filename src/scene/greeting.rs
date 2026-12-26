@@ -11,6 +11,7 @@ const NAME: &str = "AOI | 07 Pfoten";
 pub(super) struct Greeting {
     duration: f64,
     tracks: Vec<Track>,
+    baked_hair: bool,
 }
 
 struct Track {
@@ -73,6 +74,7 @@ impl Greeting {
         let mut signals = HashSet::new();
         let mut duration = 0_f32;
         let mut tracks = Vec::new();
+        let mut baked_hair = false;
         for channel in clip["channels"].as_array()? {
             let sampler = &clip["samplers"][index(&channel["sampler"])];
             if sampler.get("interpolation").is_some_and(|s| s != "LINEAR") {
@@ -84,6 +86,7 @@ impl Greeting {
             let node = index(&target["node"]);
             let target = match target["path"].as_str()? {
                 "rotation" => {
+                    baked_hair |= doc["nodes"][node]["extras"].get("hairFlow").is_some();
                     if rotations.insert(output)
                         && values
                             .chunks_exact(4)
@@ -134,6 +137,7 @@ impl Greeting {
         (duration > 0. && !tracks.is_empty()).then_some(Self {
             duration: f64::from(duration),
             tracks,
+            baked_hair,
         })
     }
 
@@ -167,7 +171,13 @@ impl Greeting {
                 }
             }
         }
-        rig.update();
+        // New clips record absolute helper rotations, including static
+        // strands. Controller-only recordings still need the live solver.
+        if self.baked_hair {
+            rig.update_baked();
+        } else {
+            rig.update();
+        }
     }
 }
 
@@ -280,6 +290,36 @@ mod tests {
         assert!(read(&doc).is_none());
         doc["animations"] = Value::Null;
         assert!(read(&doc).is_none());
+    }
+
+    #[test]
+    fn recorded_strands_do_not_receive_controller_motion_twice() {
+        let mut doc = document();
+        let nodes = doc["nodes"].as_array_mut().unwrap();
+        nodes[2]["children"] = json!([0, 7, 8]);
+        nodes.push(json!({"name":"fringe.01.R"}));
+        nodes.push(json!({"name":"strand","extras":{"hairFlow":[[7,0.5]]}}));
+        doc["skins"][0]["joints"] = json!([1, 2, 0, 8, 7]);
+        let mut rig = Rig::new(&doc, std::iter::repeat(Mat4::IDENTITY)).unwrap();
+        let rotate = |node: usize| json!({"sampler":0,"target":{"node":node,"path":"rotation"}});
+        doc["animations"][1]["channels"]
+            .as_array_mut()
+            .unwrap()
+            .push(rotate(7));
+        let live = read(&doc).unwrap();
+        doc["animations"][1]["channels"]
+            .as_array_mut()
+            .unwrap()
+            .push(rotate(8));
+        let recorded = read(&doc).unwrap();
+        let motion = Motion::default();
+        let face = Face::default();
+        let half = (Vec3::X + Vec3::Y).normalize();
+        for (clip, expected) in [(&live, half), (&recorded, Vec3::Y), (&live, half)] {
+            clip.apply(&mut rig, 6., &motion, &face);
+            let actual = rig.matrices[3].transform_vector3(Vec3::X);
+            assert!(actual.distance(expected) < 1e-5);
+        }
     }
 
     #[test]

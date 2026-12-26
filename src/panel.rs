@@ -394,6 +394,7 @@ const JIGGLE: [Field; 4] = [
     ("jiggle-legs", "Beine", 0, 300),
     ("jiggle-chest", "Brust / Oberweite", 0, 300),
 ];
+const SIZE: Field = ("bust-size", "Brustgröße", 65, 150);
 const DETAIL: Field = ("detail", "Federweg des Augendetails", 0, 100);
 const AXES: [Field; 3] = [
     ("x", "X-Achse", -120, 120),
@@ -404,7 +405,7 @@ const AXES: [Field; 3] = [
 fn initial(id: &str) -> i32 {
     if id == "detail" {
         97
-    } else if JIGGLE.iter().chain(&MOTION).any(|field| field.0 == id) {
+    } else if id == SIZE.0 || JIGGLE.iter().chain(&MOTION).any(|field| field.0 == id) {
         100
     } else {
         0
@@ -432,7 +433,7 @@ fn slider(s: &State, (id, name, min, max): Field) -> El {
     let boosted = jiggle && value > 100;
     let position = |v: i32| RADIUS + LENGTH * (v - min) as f32 / (max - min) as f32;
     let x = position(value);
-    let zero = position(0);
+    let zero = position(if id == SIZE.0 { 100 } else { 0 });
     let submit = move |s: &mut State, v: i32| {
         s.command = Some(format!("control:{id}:{}", v.clamp(min, max)));
     };
@@ -470,7 +471,7 @@ fn slider(s: &State, (id, name, min, max): Field) -> El {
                 .fill(rgb(RULE))
                 .absolute(0., 6.),
         );
-    if value != 0 {
+    if zero != x {
         track = track.child(
             el().size((zero - x).abs(), 4.)
                 .radius(2.)
@@ -478,7 +479,7 @@ fn slider(s: &State, (id, name, min, max): Field) -> El {
                 .absolute(zero.min(x), 6.),
         );
     }
-    if jiggle {
+    if jiggle || id == SIZE.0 {
         // The small mark remains at the authored 100% response. Only the
         // additional travel beyond that point uses the accent colour.
         let normal = position(100);
@@ -628,6 +629,13 @@ fn jiggle(s: &State) -> El {
                 .grow(1.)
                 .align(Align::End),
         );
+    if s.has_size {
+        let mut springs = JIGGLE;
+        springs[3].1 = "Brustfederung";
+        return sliders(s, col().w_full().justify_between().child(scale), &springs)
+            .child(el().w_full().h(1.).fill(rgb(RULE)))
+            .child(slider(s, SIZE));
+    }
     let preview = row()
         .w_full()
         .h(30.)
@@ -834,7 +842,19 @@ pub fn panel(s: &State) -> El {
         .child(el().grow(12.).flex_basis(9.).min_h(9.))
         .child(el().w_full().h(1.).fill(rgb(RULE)))
         .child(space(9., 16.))
-        .child(details(tab, advanced))
+        .child(if tab == "jiggle" && s.has_size {
+            row()
+                .w_full()
+                .h(36.)
+                .gap(6.)
+                .child(chip("Augenwelle", "detail-wave", WAVE, None).help("Augenwelle abspielen"))
+                .child(
+                    chip("Jiggle zurück", "jiggle-reset", RESET, None)
+                        .help("Nur die vier Federungen auf 100 % setzen"),
+                )
+        } else {
+            details(tab, advanced)
+        })
         .child(space(9., 18.))
 }
 
@@ -1031,6 +1051,47 @@ mod tests {
                     ui.frame(1. / 60.);
                     assert_eq!(ui.state.command.take().as_deref(), Some(key));
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn fitted_models_show_a_separate_live_slider_at_small_heights() {
+        assert_eq!((SIZE.2, initial(SIZE.0), SIZE.3), (65, 100, 150));
+        assert!(inspector("jiggle", false, 526., 1.)
+            .find("control:bust-size")
+            .is_none());
+        for h in [526., 654.] {
+            let mut ui = Runtime::new(
+                State {
+                    has_size: true,
+                    has_greeting: true,
+                    tab: "jiggle".into(),
+                    ..State::default()
+                },
+                |s, _| panel(s),
+                (WIDTH, h),
+                Env {
+                    system_dark: false,
+                    scale: 1.,
+                },
+            );
+            ui.frame(0.);
+            let ([x, y, w, height], _) = ui.presented("control:bust-size").unwrap();
+            let ([_, j, _, hj], _) = ui.presented("control:jiggle-chest").unwrap();
+            let ([_, b, _, _], _) = ui.presented("jiggle-reset").unwrap();
+            assert!(j + hj <= y && y + height <= b && b < h);
+            assert!(ui.find("detail-wave").is_some());
+            for v in [65, 100, 150] {
+                let px = x + 6.5 + (w - 13.) * (v - 65) as f32 / 85.;
+                ui.pointer_down(px, y + height / 2.);
+                ui.frame(1. / 60.);
+                ui.pointer_up(px, y + height / 2.);
+                ui.frame(1. / 60.);
+                assert_eq!(
+                    ui.state.command.take(),
+                    Some(format!("control:bust-size:{v}"))
+                );
             }
         }
     }

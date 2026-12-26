@@ -1,7 +1,14 @@
 //! Joint-local rotations, rest transforms and independently addressed morphs.
+use crate::format::hair_flow;
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use serde_json::Value;
 use std::collections::HashMap;
+
+struct HairInput {
+    joint: usize,
+    fraction: f32,
+    basis: Quat,
+}
 
 struct Bone {
     parent: Option<usize>,
@@ -13,6 +20,7 @@ struct Bone {
     inverse: Mat4,
     world: Mat4,
     bind: (Vec3, Quat),
+    flow: Vec<HairInput>,
 }
 
 pub struct Rig {
@@ -31,7 +39,7 @@ impl Rig {
         let indices: HashMap<_, _> = joints
             .iter()
             .enumerate()
-            .map(|(i, id)| (id.as_u64().unwrap(), i))
+            .map(|(i, id)| (id.as_u64().unwrap() as usize, i))
             .collect();
         let mut parents = vec![None; joints.len()];
         let mut bones = Vec::new();
@@ -41,7 +49,7 @@ impl Rig {
             names.push(n["name"].as_str().unwrap().to_string());
             let i = bones.len();
             for c in n["children"].as_array().into_iter().flatten() {
-                if let Some(&j) = indices.get(&c.as_u64().unwrap()) {
+                if let Some(&j) = indices.get(&(c.as_u64().unwrap() as usize)) {
                     parents[j] = Some(i);
                 }
             }
@@ -63,6 +71,7 @@ impl Rig {
                 inverse,
                 world: Mat4::IDENTITY,
                 bind: (Vec3::ZERO, Quat::IDENTITY),
+                flow: Vec::new(),
             });
         }
         let mut order = Vec::new();
@@ -85,6 +94,20 @@ impl Rig {
             }
             if order.len() == previous {
                 return Err("Zyklus im Rig".into());
+            }
+        }
+        // All rest frames are available now, even when a controller follows
+        // the driven strand in the skin's joint list.
+        for (i, id) in joints.iter().enumerate() {
+            let node = &doc["nodes"][id.as_u64().unwrap() as usize];
+            for (source, fraction) in hair_flow(node)? {
+                let &joint = indices.get(&source).ok_or("Ungültiges hairFlow-Gelenk.")?;
+                let basis = (bones[i].bind.1.inverse() * bones[joint].bind.1).normalize();
+                bones[i].flow.push(HairInput {
+                    joint,
+                    fraction,
+                    basis,
+                });
             }
         }
         Ok(Self {
@@ -168,20 +191,51 @@ impl Rig {
             * world;
         self.bones[i].rotation = parent.inverse() * target;
     }
+    // Transport each source's *local* bend to the strand's bind axes.
+    // Never write this result back into the animator's local rotation.
+    fn hair_rotation(&self, bone: &Bone) -> Quat {
+        let mut rotation = bone.rest;
+        for input in &bone.flow {
+            let source = &self.bones[input.joint];
+            if source.rotation == source.rest {
+                continue;
+            }
+            let delta = (source.rest.inverse() * source.rotation).normalize();
+            let bend = Quat::IDENTITY.slerp(delta, input.fraction);
+            rotation *= input.basis * bend * input.basis.inverse();
+        }
+        if bone.rotation != bone.rest {
+            rotation *= bone.rest.inverse() * bone.rotation;
+        }
+        rotation
+    }
+
     pub fn update(&mut self) {
+        self.update_world(false);
+    }
+
+    pub(crate) fn update_baked(&mut self) {
+        self.update_world(true);
+    }
+
+    fn update_world(&mut self, baked: bool) {
         let root = self.by_name["root"];
         for &i in &self.order {
-            let parent = self.bones[i]
-                .parent
-                .map_or(Mat4::IDENTITY, |p| self.bones[p].world);
-            let bone = &mut self.bones[i];
+            let bone = &self.bones[i];
+            let parent = bone.parent.map_or(Mat4::IDENTITY, |p| self.bones[p].world);
+            let rotation = if baked || bone.flow.is_empty() {
+                bone.rotation
+            } else {
+                self.hair_rotation(bone)
+            };
             let mut p = bone.pos;
             if i == root {
                 p.y += self.elevation;
             }
-            bone.world = parent
-                * Mat4::from_scale_rotation_translation(bone.scale, bone.rotation.normalize(), p);
-            self.matrices[i] = bone.world * bone.inverse;
+            let world =
+                parent * Mat4::from_scale_rotation_translation(bone.scale, rotation.normalize(), p);
+            self.matrices[i] = world * bone.inverse;
+            self.bones[i].world = world;
         }
     }
     pub fn line(&self, i: usize) -> (Vec3, Vec3) {
@@ -210,5 +264,70 @@ impl Rig {
             b.world.w_axis.truncate(),
             b.world.transform_point3(Vec3::Y * len),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn live_hair_transports_local_bends_in_order_then_applies_manual_pose() {
+        let root = Quat::from_rotation_y(0.37);
+        let a = Quat::from_rotation_z(-0.81);
+        let b = Quat::from_rotation_x(0.44);
+        let first = Quat::from_rotation_y(0.67);
+        let second = Quat::from_rotation_x(-0.24);
+        let doc = json!({
+            "nodes": [
+                {"name":"root","children":[1,3],"rotation":root.to_array()},
+                {"name":"twin.01.L","children":[2],"rotation":a.to_array()},
+                {"name":"twin.02.L","rotation":b.to_array()},
+                {"name":"strand.a","children":[4],"rotation":first.to_array(),
+                 "translation":[0.2,0.3,-0.1],"extras":{"hairFlow":[[1,0.65],[2,0.35]]}},
+                {"name":"strand.b","children":[5],"rotation":second.to_array(),
+                 "translation":[0,0.27,0],"extras":{"hairFlow":[[2,0.65],[1,0.35]]}},
+                {"name":"tip","translation":[0,0.36,0]}
+            ],
+            "skins":[{"joints":[4,5,0,3,2,1]}]
+        });
+        let mut rig = Rig::new(&doc, std::iter::repeat(Mat4::IDENTITY)).unwrap();
+        rig.update();
+        let rest = rig.matrices.clone();
+        let turn = Quat::from_rotation_z(0.53);
+        let manual_a = Quat::from_rotation_z(-0.7);
+        let manual_b = Quat::from_rotation_y(0.35);
+        rig.spin(turn);
+        rig.rotate("strand.a", manual_a);
+        rig.rotate("strand.b", manual_b);
+        rig.rotate("twin.01.L", Quat::from_rotation_x(0.9));
+        // The opposite quaternion sign must still take the shorter arc.
+        rig.rotate("twin.02.L", -Quat::from_rotation_y(1.25));
+        rig.update();
+
+        // Independent reference: rotate around each controller's world
+        // bind axis, then carry the resulting frame down the bent strand.
+        let bend_a = |w: f32| Quat::from_axis_angle(root * a * Vec3::X, 0.9 * w);
+        let bend_b = |w: f32| Quat::from_axis_angle(root * a * b * Vec3::Y, 1.25 * w);
+        let bind = root * first;
+        let r1 = turn * bend_a(0.65) * bend_b(0.35) * bind * manual_a;
+        let r2 = r1 * bind.inverse() * bend_b(0.65) * bend_a(0.35) * bind * second * manual_b;
+        let p1 = turn * root * Vec3::new(0.2, 0.3, -0.1);
+        let p2 = p1 + r1 * Vec3::Y * 0.27;
+        let end = p2 + r2 * Vec3::Y * 0.36;
+        for (i, rotation, pos) in [(3, r1, p1), (0, r2, p2), (1, r2, end)] {
+            let m = rig.matrices[i];
+            assert!(m.transform_point3(Vec3::ZERO).distance(pos) < 1e-5);
+            for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+                assert!(m.transform_vector3(axis).distance(rotation * axis) < 1e-5);
+            }
+        }
+        let posed = rig.matrices.clone();
+        rig.update();
+        assert_eq!(rig.matrices, posed);
+        rig.reset();
+        rig.update();
+        assert_eq!(rig.matrices, rest);
     }
 }

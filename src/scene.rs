@@ -56,6 +56,13 @@ fn index(x: &Value) -> usize {
     x.as_u64().unwrap() as usize
 }
 impl Scene {
+    /// Only show the fit control if the model supplies all three shapes.
+    pub fn has_size(&self) -> bool {
+        ["BustSmall", "BustFull", "BustGravity"]
+            .iter()
+            .all(|key| self.targets.iter().any(|target| target.name == *key))
+    }
+
     pub fn has_greeting(&self) -> bool {
         self.greeting.is_some()
     }
