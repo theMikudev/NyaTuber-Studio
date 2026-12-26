@@ -452,8 +452,23 @@ impl Studio {
                         elapsed,
                         [sleeves, hem, ribbons, self.motion.gain("Krawatte").min(1.)],
                     );
-                    self.hair
-                        .apply(rig, elapsed, self.motion.gain("Haare").min(1.));
+                    if self.greeting.is_none() {
+                        cloth.support_lining(rig);
+                    }
+                    let (amplitude, speed) = cloth.hair_settings();
+                    self.hair.apply_tuned(
+                        rig,
+                        elapsed,
+                        self.motion.gain("Haare").min(1.) * amplitude,
+                        speed,
+                    );
+                    Hair::clear_tail(rig, self.motion.gain("Schweif"));
+                    rig.update();
+                } else {
+                    // Keep the fitted layers when the actual simulation is off.
+                    let rig = &mut self.scene.rig;
+                    cloth.apply(rig, 0., [0.; 4]);
+                    cloth.support_lining(rig);
                     rig.update();
                 }
             }

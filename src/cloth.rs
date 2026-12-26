@@ -14,9 +14,44 @@ const SCHEMA: &str = "Die Stoffdaten des Modells sind ungültig.";
 #[derive(Deserialize)]
 struct Profile {
     version: u8,
+    #[serde(default)]
+    response: Response,
     sleeves: [Bell; 2],
     hem: [Panel; 16],
     ribbons: Vec<Strip>,
+}
+// Model-level multipliers are distinct from the user-facing switches.
+// Retuning these never changes a bind, a clip, or the renderer.
+#[derive(Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Response {
+    hair: f32,
+    hair_speed: f32,
+    sleeves: f32,
+    hem: f32,
+    ribbons: f32,
+    tie: f32,
+}
+impl Default for Response {
+    fn default() -> Self {
+        Self {
+            hair: 1.,
+            hair_speed: 1.,
+            sleeves: 1.,
+            hem: 1.,
+            ribbons: 1.,
+            tie: 1.,
+        }
+    }
+}
+impl Response {
+    fn valid(&self) -> bool {
+        (0.0..=1.3).contains(&self.hair)
+            && (0.8..=1.25).contains(&self.hair_speed)
+            && [self.sleeves, self.hem, self.ribbons, self.tie]
+                .iter()
+                .all(|v| (0.0..=1.0).contains(v))
+    }
 }
 #[derive(Deserialize)]
 struct Bell {
@@ -58,7 +93,7 @@ fn read(doc: &Value) -> Result<Option<Profile>, String> {
         return Ok(None);
     };
     let p: Profile = serde_json::from_value(value.clone()).map_err(|_| SCHEMA)?;
-    if p.version != 1 || p.ribbons.is_empty() || p.ribbons.len() > 24 {
+    if p.version != 1 || !p.response.valid() || p.ribbons.is_empty() || p.ribbons.len() > 24 {
         return Err(SCHEMA.into());
     }
     let names = |bone: &str| {
@@ -180,6 +215,13 @@ fn gravity(frame: Mat4) -> Vec3 {
 fn axis(m: Mat4, a: Axis) -> Vec3 {
     m.transform_vector3(Vec3::from_array(a)).normalize_or_zero()
 }
+fn folded_ribbon(angle: f32, sign: f32, free: Vec3) -> Vec3 {
+    // At a deep elbow bend the short tied end folds back into the bell.
+    // Route the fabric around the elbow and retain half its free swing.
+    let t = ((angle - 70.) / 36.).clamp(0., 1.);
+    let t = t * t * (3. - 2. * t);
+    free * (1. - 0.5 * t) + t * Vec3::new(8.5, 15. * sign, -18. * sign)
+}
 fn sample(p: &mut Particle, m: Mat4, tip: Axis, dt: f32, omega: f32, damping: f32) -> Vec3 {
     let a = m.transform_point3(Vec3::from_array(tip));
     p.step(a, gravity(m), dt, omega, damping)
@@ -239,6 +281,9 @@ pub struct Cloth {
     settled: f32,
 }
 impl Cloth {
+    pub fn hair_settings(&self) -> (f32, f32) {
+        (self.profile.response.hair, self.profile.response.hair_speed)
+    }
     pub(crate) fn load(doc: &Value, rig: &Rig) -> Result<Option<Self>, String> {
         let Some(profile) = read(doc)? else {
             return Ok(None);
@@ -308,6 +353,9 @@ impl Cloth {
         for (arm, b) in self.arms.iter_mut().zip(&self.profile.sleeves) {
             let previous = arm.drive;
             arm.step(rig.matrices[arm.forearm], b, dt);
+            for x in &mut arm.drive {
+                *x *= self.profile.response.sleeves;
+            }
             moving |= previous
                 .iter()
                 .zip(arm.drive)
@@ -347,7 +395,9 @@ impl Cloth {
             // The ring is closed. Adjacent gathers share tension, including
             // the two neighbours on opposite sides of the front seam.
             let d = 0.56 * force[i] + 0.22 * (force[(i + 15) % 16] + force[(i + 1) % 16]);
-            let available = (guard + (1. - guard) * p.reserve) * (1. - bell * notch[i]);
+            let available = (guard + (1. - guard) * p.reserve)
+                * (1. - bell * notch[i])
+                * self.profile.response.hem;
             let v = Vec3::new(d.x.tanh(), d.y.tanh(), d.z.tanh()) * available;
             self.inputs[i] = v;
             let [lift, radial, sweep] = p.angles.map(Vec3::from_array);
@@ -375,6 +425,11 @@ impl Cloth {
                 twist * (0.68 * sway + 0.32 * fold),
                 -turn * sway,
             );
+            let q = q * if b.name.starts_with("tie.") {
+                self.profile.response.tie
+            } else {
+                self.profile.response.ribbons
+            };
             moving |= q.distance_squared(r.hinge.drive) > 1e-6;
             r.hinge.drive = q;
         }
@@ -409,9 +464,28 @@ impl Cloth {
             } else {
                 ribbons
             };
-            let [x, y, z] = (gain * r.hinge.drive + bell * Vec3::from_array(b.flare)).to_array();
+            let free = gain * r.hinge.drive;
+            let q = match b.name.as_str() {
+                "sleeve_ribbon.01.L" => folded_ribbon(rig.elbow_angle(true), 1., free),
+                "sleeve_ribbon.01.R" => folded_ribbon(rig.elbow_angle(false), -1., free),
+                _ => free,
+            };
+            let [x, y, z] = (q + bell * Vec3::from_array(b.flare)).to_array();
             rig.tilt(&b.name, x, y, z);
         }
+    }
+
+    /// The left garter sits higher. When crouching, carry its neighbouring
+    /// fold and bow with the leg. The greeting already contains this pass.
+    pub fn support_lining(&self, rig: &mut Rig) {
+        let k = (-18. * rig.left_flexion()).clamp(0., 5.3);
+        rig.tilt("pleat.03", -0.1553473 * k, -0.06509041 * k, -0.9857132 * k);
+        rig.tilt(
+            "waist_ribbon.L",
+            -0.45678246 * k,
+            0.30673224 * k,
+            -0.3995812 * k,
+        );
     }
 
     #[cfg(feature = "preview")]
@@ -431,6 +505,19 @@ impl Cloth {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bow_still_clears_a_folded_elbow_at_zero_spring_gain() {
+        let free = Vec3::new(-1., 0.4, 1.8);
+        assert_eq!(folded_ribbon(60., 1., free), free);
+        assert_eq!(
+            folded_ribbon(106., 1., Vec3::ZERO),
+            Vec3::new(8.5, 15., -18.)
+        );
+        assert_eq!(
+            folded_ribbon(120., -1., free),
+            Vec3::new(8.5, -15., 18.) + 0.5 * free
+        );
+    }
     #[test]
     fn exact_solution_agrees_across_refresh_rates() {
         let sample = |fps: usize| {
@@ -485,5 +572,30 @@ mod tests {
         assert!(read(&serde_json::json!({"asset":{"extras":{"fabric":{}}}})).is_err());
         assert!(!orthogonal([[1., 0., 0.], [1., 0., 0.], [0., 0., 1.]]));
         assert!(orthogonal([[1., 0., 0.], [0., 1., 0.], [0., 0., -1.]]));
+    }
+
+    #[test]
+    fn model_response_defaults_are_identity_and_cannot_exceed_the_fit() {
+        let p: Response = serde_json::from_str(r#"{"hairSpeed":0.95,"sleeves":0.8}"#).unwrap();
+        assert!(p.valid());
+        assert_eq!(
+            [p.hair, p.hair_speed, p.hem, p.sleeves],
+            [1., 0.95, 1., 0.8]
+        );
+        assert!(!Response {
+            hair_speed: 0.,
+            ..Response::default()
+        }
+        .valid());
+        assert!(!Response {
+            hem: 1.1,
+            ..Response::default()
+        }
+        .valid());
+        assert!(!Response {
+            tie: f32::NAN,
+            ..Response::default()
+        }
+        .valid());
     }
 }

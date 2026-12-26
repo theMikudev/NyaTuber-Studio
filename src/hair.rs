@@ -130,7 +130,7 @@ fn soft(x: f32, radius: f32) -> f32 {
 }
 
 impl Strand {
-    fn sample(&mut self, rig: &Rig, head: Mat4, neck: Vec3, index: usize, dt: f32) {
+    fn sample(&mut self, rig: &Rig, head: Mat4, neck: Vec3, index: usize, dt: f32, speed: f32) {
         let names = JOINTS[index];
         let anchor = |name| rig.rest(name).map(|(p, _)| head.transform_point3(p));
         let (Some(tie), Some(temple)) = (anchor(names[0]), anchor(names[8])) else {
@@ -159,8 +159,13 @@ impl Strand {
         if dt == 0. {
             return;
         }
-        follow(&mut self.links[..8], roots[0] - last_tie, dt, 31.);
-        follow(&mut self.links[8..], roots[1] - last_temple, dt, 43.);
+        follow(&mut self.links[..8], roots[0] - last_tie, dt, 31. * speed);
+        follow(
+            &mut self.links[8..],
+            roots[1] - last_temple,
+            dt,
+            43. * speed,
+        );
 
         // Project world lag into the current yaw frame. Gravity stays
         // vertical even when the head tilts during a landing.
@@ -201,21 +206,52 @@ impl Strand {
 }
 
 impl Hair {
+    /// The two long locks sweep past the curled tail on one side. Make
+    /// room at the tail root first, then open the outer arc. Use the same
+    /// reference frame for the azimuth, the narrow nape and the tip.
+    pub fn clear_tail(rig: &mut Rig, gain: f32) {
+        if gain <= 0. || !gain.is_finite() {
+            return;
+        }
+        let (lock, _) = rig.in_root("twin.04.L");
+        let (hinge, base) = rig.in_root("plume.02");
+        let (_, arc) = rig.in_root("plume.03");
+        let (curl, _) = rig.in_root("plume.10");
+        let (tip, _) = rig.in_root("plume.13");
+        let angles = clearance_angles(lock, hinge, curl, tip);
+        for ((key, q), a) in [("plume.02", base), ("plume.03", arc)]
+            .into_iter()
+            .zip(angles)
+        {
+            if a.abs() > 0.00001 {
+                let yaw = glam::Quat::from_rotation_y((gain.min(1.) * a).to_radians());
+                rig.rotate(key, q.inverse() * yaw * q);
+            }
+        }
+    }
     /// Add to a freshly evaluated pose. The caller updates skinning after
     /// all secondary controls have contributed their local rotations.
     pub fn apply(&mut self, rig: &mut Rig, dt: f32, gain: f32) {
+        self.apply_tuned(rig, dt, gain, 1.)
+    }
+    pub fn apply_tuned(&mut self, rig: &mut Rig, dt: f32, gain: f32, speed: f32) {
+        let speed = if speed.is_finite() {
+            speed.clamp(0.8, 1.25)
+        } else {
+            1.
+        };
         let neck = position(rig, "neck").or_else(|| position(rig, "head"));
         let (Some(head), Some(neck)) = (matrix(rig, "head"), neck) else {
             *self = Self::default();
             return;
         };
         self.gain = if gain.is_finite() {
-            gain.clamp(0., 1.)
+            gain.clamp(0., 1.3)
         } else {
             0.
         };
         for (i, strand) in self.strands.iter_mut().enumerate() {
-            strand.sample(rig, head, neck, i, dt);
+            strand.sample(rig, head, neck, i, dt, speed);
         }
         if self.gain == 0. {
             return;
@@ -237,9 +273,40 @@ impl Hair {
     }
 }
 
+fn clearance_angles(lock: Vec3, hinge: Vec3, curl: Vec3, tip: Vec3) -> [f32; 2] {
+    let smooth = |a: f32, b: f32, x: f32| {
+        let t = ((x - a) / (b - a)).clamp(0., 1.);
+        t * t * (3. - 2. * t)
+    };
+    let depth = smooth(0.160, 0.207, -lock.z);
+    let nape = smooth(0.170, 0.108, lock.x - hinge.x) * depth;
+    let near = 12.4 * smooth(0.335, 0.304, curl.x - lock.x);
+    let yaw = smooth(-0.004, 0.058, tip.z - lock.z);
+    let arc = (1. - yaw) * near + yaw * (8. + 9. * smooth(0.310, 0.204, tip.x - lock.x));
+    [22. * nape, arc * (1. - nape) - 12. * nape]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tail_clears_the_lock_without_rotating_a_distant_tip() {
+        let still = clearance_angles(
+            Vec3::new(0.24, 1.3, -0.1),
+            Vec3::ZERO,
+            Vec3::new(0.60, 1., -0.6),
+            Vec3::new(0.57, 1.2, -0.5),
+        );
+        assert_eq!(still, [0., 0.]);
+        let [base, arc] = clearance_angles(
+            Vec3::new(0.1, 1.3, -0.21),
+            Vec3::ZERO,
+            Vec3::ZERO,
+            Vec3::ZERO,
+        );
+        assert_eq!(base, 22.);
+        assert!(arc.is_finite());
+    }
     use serde_json::json;
 
     // Feed the same world * inverse_bind transforms that the animation

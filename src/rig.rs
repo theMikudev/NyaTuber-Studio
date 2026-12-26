@@ -217,15 +217,51 @@ impl Rig {
     /// Blend out the loose front hem before the planted high-knee folds
     /// take over. Read the actual FK pose, including manually edited legs.
     pub(crate) fn hem_freedom(&self) -> f32 {
-        let lift = ["thigh.L", "thigh.R"].map(|key| {
-            let b = &self.bones[self.by_name[key]];
-            (b.rest.inverse() * b.rotation)
-                .normalize()
-                .to_euler(EulerRot::ZYX)
-                .2
-        });
+        let lift = ["thigh.L", "thigh.R"].map(|key| self.flexion(key));
         let u = ((0.44 + lift[0].min(lift[1])) / 0.38).clamp(0., 1.);
         u * u * (3. - 2. * u)
+    }
+
+    fn flexion(&self, key: &str) -> f32 {
+        let b = &self.bones[self.by_name[key]];
+        (b.rest.inverse() * b.rotation)
+            .normalize()
+            .to_euler(EulerRot::ZYX)
+            .2
+    }
+    pub(crate) fn left_flexion(&self) -> f32 {
+        self.flexion("thigh.L")
+    }
+
+    pub(crate) fn elbow_angle(&self, left: bool) -> f32 {
+        let [a, b] = if left {
+            ["upper_arm.L", "forearm.L"]
+        } else {
+            ["upper_arm.R", "forearm.R"]
+        };
+        let skin = |n: &str| self.matrices[self.by_name[n]];
+        let (u, f) = (skin(a), skin(b));
+        let cosine =
+            (u.x_axis.dot(f.x_axis) + u.y_axis.dot(f.y_axis) + u.z_axis.dot(f.z_axis) - 1.) * 0.5;
+        cosine.clamp(-1., 1.).acos().to_degrees()
+    }
+
+    /// Read the current control chain in the bind-root frame. This works
+    /// before the final skin pass and cancels both jumping and turning.
+    pub(crate) fn in_root(&self, name: &str) -> (Vec3, Quat) {
+        let root = self.by_name["root"];
+        let mut i = self.by_name[name];
+        let mut p = Vec3::ZERO;
+        let mut q = Quat::IDENTITY;
+        while i != root {
+            let b = &self.bones[i];
+            p = b.pos + b.rotation * (b.scale * p);
+            q = b.rotation * q;
+            let Some(parent) = b.parent else { break };
+            i = parent;
+        }
+        let (origin, basis) = self.bones[root].bind;
+        (origin + basis * p, (basis * q).normalize())
     }
 
     /// A portable glTF can also contain baked helper tracks. The live
