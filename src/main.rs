@@ -3,12 +3,20 @@
 use nyatuber_studio::{load, pack};
 use std::path::PathBuf;
 
+#[cfg(any(test, windows, feature = "preview"))]
+mod brand;
+#[cfg(windows)]
+mod camera;
+#[cfg(any(test, windows, feature = "preview"))]
+mod controller;
 #[cfg(windows)]
 mod desktop;
 #[cfg(windows)]
 mod host;
 #[cfg(any(test, windows, feature = "preview"))]
 mod panel;
+#[cfg(feature = "preview")]
+mod preview;
 #[cfg(any(test, windows, feature = "preview"))]
 mod ui;
 
@@ -30,6 +38,13 @@ fn main() {
 
 fn run() -> Result<Option<String>, String> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    #[cfg(feature = "preview")]
+    if args
+        .first()
+        .is_some_and(|op| op == "--render" || op == "--movie")
+    {
+        return preview::render(&args).map(|_| None);
+    }
     match args.as_slice() {
         [op, src, dest, name] if op == "--pack" => {
             pack(src.as_ref(),dest.as_ref(),name.to_str().ok_or("Ungültiger Name")?)?;
@@ -46,7 +61,7 @@ fn run() -> Result<Option<String>, String> {
 
 #[cfg(windows)]
 fn start(path: Option<PathBuf>) -> Result<(), String> {
-    desktop::run(path).map_err(|e|format!("NyaTuber Studio konnte nicht starten. Bitte prüfe die Microsoft Edge WebView2 Runtime.\n\n{e}"))
+    desktop::run(path).map_err(|e|format!("NyaTuber Studio konnte nicht starten. Bitte prüfe den Grafiktreiber und die Windows-Version.\n\n{e}"))
 }
 
 #[cfg(windows)]

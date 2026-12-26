@@ -1,7 +1,7 @@
 name: Studio
 on:
   push:
-    branches: [native-rust]
+    branches: [main, native-rust]
   pull_request:
     branches: [main]
   schedule:
@@ -35,4 +35,77 @@ jobs:
             windows-studio-${{ hashFiles('Cargo.lock') }}-
             windows-studio-
       - run: rustup update stable --no-self-update
-      - run: cargo +stable test --lib --locked
+      - run: cargo +stable fmt --check
+      - run: cargo +stable test --locked
+      - run: cargo +stable build --release --locked
+      - name: Package portable executable
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path portable
+          Copy-Item target/release/NyaTuber-Studio.exe portable/
+          cd portable
+          $digest = (Get-FileHash NyaTuber-Studio.exe -Algorithm SHA256).Hash.ToLower()
+          "$digest  NyaTuber-Studio.exe" | Set-Content -Encoding ascii SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NyaTuber-Studio-Windows-x64
+          path: portable/*
+          if-no-files-found: error
+  preview:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: preview-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            preview-${{ hashFiles('Cargo.lock') }}-
+            preview-
+      - run: rustup update stable --no-self-update
+      - run: cargo +stable test --locked --features preview
+      - run: cargo +stable build --locked --features preview --profile preview
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Preview-Linux
+          path: target/preview/NyaTuber-Studio
+          if-no-files-found: error
+  release:
+    needs: [verify, preview]
+    if: >-
+      always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      needs.verify.result == 'success' && (needs.preview.result == 'success' || needs.preview.result == 'skipped')
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: NyaTuber-Studio-Windows-x64
+          path: portable
+      - name: Publish new versions and weekly updates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git tag --points-at HEAD | grep -q '^v' && exit 0
+          version="$(cargo metadata --format-version 1 --no-deps | jq -r '.packages[0].version')"
+          tag="v$version"
+          if git rev-parse --verify -q "refs/tags/$tag"; then
+            if [ "$GITHUB_EVENT_NAME" = push ]; then exit 0; fi
+            tag="$tag-build.${{ github.run_number }}"
+          fi
+          cd portable
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$tag" NyaTuber-Studio.exe SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "NyaTuber Studio $tag" --generate-notes \
+            --notes 'Windows x64 · Portable EXE. Eine kompatible .nyatube-Datei separat öffnen.'

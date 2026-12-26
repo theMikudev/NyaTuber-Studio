@@ -1,7 +1,6 @@
-//! Native Rune chrome. The stage is the only embedded child window.
-//! Assets are rasterised at build time, then cached once for the Rune runtime.
+//! Rune owns every visible part of the window, including the live stage.
 use rune::{canvas, col, el, row, text, Color, Cursor, Cx, El, LineCap, Pixels, Shape, TextStyle};
-use serde_json::Value;
+use rune::{Drag, Phase, Tx};
 use std::collections::BTreeMap;
 
 pub struct State {
@@ -18,10 +17,20 @@ pub struct State {
     pub clean: bool,
     pub advanced: bool,
     pub control: BTreeMap<String, i32>,
-    #[cfg(feature = "preview")]
-    viewport_capture: Option<Pixels>,
-    logo: Pixels,
-    cat: Pixels,
+    pub stage: Pixels,
+    pub slow: bool,
+    pub weights: bool,
+    pub sound: String,
+    pub bone_name: String,
+    pub wave_name: String,
+    pub part_name: String,
+    pub devices: Vec<String>,
+    pub device: usize,
+    pub camera_picture: Pixels,
+    pub gesture: bool,
+    pub shifted: bool,
+    pub navigation: Vec<Input>,
+    pub spinning: bool,
 }
 
 impl Default for State {
@@ -40,41 +49,35 @@ impl Default for State {
             camera: false,
             live: false,
             control: BTreeMap::new(),
-            #[cfg(feature = "preview")]
-            viewport_capture: None,
-            logo: Pixels::from_rgba(64, 64, include_bytes!("../dist/icon.rgba").to_vec()),
-            cat: Pixels::from_rgba(860, 490, include_bytes!("../dist/mascot.rgba").to_vec()),
+            stage: Pixels::new(),
+            slow: false,
+            weights: false,
+            sound: "AA".into(),
+            bone_name: String::new(),
+            wave_name: String::new(),
+            part_name: String::new(),
+            devices: Vec::new(),
+            device: 0,
+            camera_picture: Pixels::new(),
+            gesture: false,
+            shifted: false,
+            navigation: Vec::new(),
+            spinning: false,
         }
     }
 }
 
+pub enum Input {
+    Orbit(glam::Vec2),
+    Pan(glam::Vec2),
+    Pick(glam::Vec2),
+    Zoom(f32, glam::Vec2),
+}
 impl State {
-    /// Only accept a bounded snapshot of local controls from the renderer.
-    pub fn sync(&mut self, data: &Value) {
-        for (field, current) in [
-            ("pose", &mut self.pose),
-            ("mood", &mut self.mood),
-            ("motion", &mut self.motion),
-            ("tab", &mut self.tab),
-        ] {
-            if let Some(value) = data[field].as_str().filter(|v| v.len() <= 16) {
-                value.clone_into(current)
-            }
-        }
-        self.clean = data["clean"] == true;
-        self.advanced = data["advanced"] == true;
-        self.live = data["live"] == true;
-        self.camera = data["camera"] == true;
-        self.looping = data["loop"] == true;
-        if let Some(fields) = data["control"].as_object() {
-            self.control = fields
-                .iter()
-                .filter_map(|(name, val)| Some((name.clone(), i32::try_from(val.as_i64()?).ok()?)))
-                .collect();
-        }
+    pub fn value(&self, k: &str) -> i32 {
+        self.control.get(k).copied().unwrap_or_default()
     }
 }
-
 const INK: u32 = 0x19243c;
 const SEA: u32 = 0x007680;
 const ACCENT: u32 = 0x14bdc1;
@@ -90,6 +93,7 @@ pub fn shortcut(key: &str) -> Option<&'static str> {
         "p" | "P" => "motion-toggle",
         "l" | "L" => "loop",
         "h" | "H" => "screen",
+        "s" | "S" => "spin",
         "1" => "view:front",
         "2" => "view:side",
         "3" => "view:back",
@@ -200,17 +204,13 @@ fn loop_button(active: bool, compact: bool) -> El {
 }
 
 fn header(s: &State, width: f32) -> El {
-    let left = row()
-        .center_y()
-        .gap(10.)
-        .child(el().size(36., 36.).pixels(&s.logo))
-        .child(
-            row()
-                .center_y()
-                .gap(4.)
-                .child(line("NyaTuber", 20., 730., INK))
-                .child(line("Studio", 20., 440., 0x52617a)),
-        );
+    let left = row().center_y().gap(10.).child(crate::brand::logo()).child(
+        row()
+            .center_y()
+            .gap(4.)
+            .child(line("NyaTuber", 20., 730., INK))
+            .child(line("Studio", 20., 440., 0x52617a)),
+    );
     let mut bar = row()
         .key("mast")
         .w_full()
@@ -260,7 +260,7 @@ fn welcome(s: &State) -> El {
         .gap(10.)
         .fill(Color::srgb(0xf3f8fc))
         .child(el().grow(1.))
-        .child(el().key("cat").size(344., 196.).pixels(&s.cat))
+        .child(crate::brand::mascot().key("cat"))
         .child(line("Dein Modell auf der Bühne", 35., 710., INK))
         .child(line(
             "Zieh eine .nyatube-Datei hierher oder öffne sie vom Computer.",
@@ -287,38 +287,167 @@ fn welcome(s: &State) -> El {
         .child(el().h(16.))
 }
 
+fn camera_card(s: &State) -> El {
+    let name = s
+        .devices
+        .get(s.device)
+        .map_or("Keine Kamera verfügbar", String::as_str);
+    let picker = row()
+        .w_full()
+        .h(38.)
+        .center_y()
+        .child(button("cam-prev", "‹", false, false, false))
+        .child(line(name, 13., 550., INK).grow(1.).shrink().truncate())
+        .child(button("cam-next", "›", false, false, false));
+    let frame = el()
+        .size(244., 154.)
+        .radius(10.)
+        .center()
+        .fill(Color::srgb(0xe9f1f7));
+    let frame = if s.live {
+        frame.pixels(&s.camera_picture)
+    } else {
+        frame.child(line("Vorschau aus", 13., 520., 0x5d7189))
+    };
+    col()
+        .w(272.)
+        .padding(14.)
+        .gap(7.)
+        .radius(14.)
+        .fill(Color::WHITE)
+        .shadow(3., 16., Color::srgba(0x10294324))
+        .child(
+            row()
+                .w_full()
+                .center_y()
+                .justify_between()
+                .child(line("Kamera", 16., 650., INK))
+                .child(button("camera-close", "Schließen", false, false, false)),
+        )
+        .child(frame)
+        .child(picker)
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .child(button(
+                    "cam-power",
+                    if s.live { "Stoppen" } else { "Starten" },
+                    true,
+                    false,
+                    false,
+                ))
+                .child(button("cam-refresh", "Aktualisieren", false, false, false)),
+        )
+        .child(button(
+            "gesture",
+            if s.gesture {
+                "Bewegungsimpulse an"
+            } else {
+                "Auf Bewegung reagieren"
+            },
+            false,
+            s.gesture,
+            false,
+        ))
+        .child(line("Nur lokal  ·  ohne Mikrofon", 12., 500., 0x64768a))
+        .absolute(16., 16.)
+}
+fn viewport(s: &State, width: f32, height: f32) -> El {
+    let mut stage = col()
+        .key("viewport")
+        .grow(1.)
+        .h_full()
+        .cursor(Cursor::Grab)
+        .pixels(&s.stage)
+        .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
+            use glam::Vec2;
+            if d.cancelled() {
+                return;
+            }
+            let pos = Vec2::new(d.x, d.y);
+            match d.phase {
+                Phase::Down => d.data_xy = pos.to_array(),
+                Phase::Move => {
+                    let delta = pos - Vec2::from_array(d.data_xy);
+                    d.data_xy = pos.to_array();
+                    s.navigation.push(if s.shifted {
+                        Input::Pan(delta)
+                    } else {
+                        Input::Orbit(delta)
+                    });
+                }
+                Phase::Up if d.dx.hypot(d.dy) < 3. => {
+                    if d.clicks == 2 {
+                        s.command = Some("fit".into())
+                    } else {
+                        s.navigation.push(Input::Pick(pos))
+                    }
+                }
+                _ => {}
+            }
+            tx.instant();
+        });
+    if s.clean {
+        return stage.w_full();
+    }
+    let mut tools = row()
+        .center_y()
+        .gap(2.)
+        .padding(4.)
+        .radius(13.)
+        .fill(Color::WHITE)
+        .shadow(2., 10., Color::srgba(0x24374517));
+    for (cmd, label, active) in [
+        ("view:front", "Vorne", false),
+        ("view:portrait", "Porträt", false),
+        ("view:low", "Tief", false),
+        ("spin", "Drehen", s.spinning),
+        ("fit", "Einpassen", false),
+        ("screen", "Ansicht", false),
+    ] {
+        if width < 680. && cmd == "view:front" {
+            continue;
+        }
+        tools = tools.child(button(cmd, label, false, active, false));
+    }
+    stage = stage.child(tools.absolute(14., height - 59.));
+    if s.camera {
+        stage = stage.child(camera_card(s));
+    }
+    if !s.status.is_empty() {
+        stage = stage.child(
+            el().padding(9.)
+                .radius(8.)
+                .fill(Color::WHITE)
+                .child(line(&s.status, 13., 550., SEA).w(width - 60.).truncate())
+                .absolute(14., height - 105.),
+        );
+    }
+    stage
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let (w, h) = cx.window_size();
     let root = col()
         .key("studio")
         .w_full()
         .h_full()
         .fill(Color::srgb(0xeff4fa));
     if s.clean {
-        return root;
+        return root.child(viewport(s, w, h));
     }
-    let root = root.child(header(s, cx.window_size().0));
+    let root = root.child(header(s, w));
     if s.model.is_empty() {
         return root.child(welcome(s));
     }
-    let viewport = col()
-        .key("viewport")
-        .grow(1.)
-        .h_full()
-        .center()
-        .child(line(&s.status, 15., 520., SEA));
-    #[cfg(feature = "preview")]
-    let viewport = if let Some(capture) = s.viewport_capture.as_ref() {
-        viewport.pixels(capture)
-    } else {
-        viewport
-    };
     root.child(
         row()
             .key("workspace")
             .w_full()
             .grow(1.)
             .shrink()
-            .child(viewport)
+            .child(viewport(s, w - 328., h - 64.))
             .child(
                 col()
                     .key("controls")
@@ -329,24 +458,34 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             ),
     )
 }
-
-// Render the real native controls headlessly. An optional test fixture contains
-// exactly the pixels of the WebGL child surface from the preceding browser test.
-// It is neither included nor read in the Windows release.
 #[cfg(feature = "preview")]
 pub fn preview() {
     fn inspector(s: &mut State) {
-        s.model = "AOI".into();
-        if let Ok(bytes) = std::fs::read("test-results/native/stage.rgba") {
-            if bytes.len() == 852 * 716 * 4 {
-                s.viewport_capture = Some(Pixels::from_rgba(852, 716, bytes));
+        use nyatuber_studio::{load, render::Frame, scene::Scene};
+        let Some(path) = std::env::var_os("NYA_PREVIEW") else {
+            return;
+        };
+        let model = load(path.as_ref()).expect("preview model");
+        s.model = model.name;
+        let mut studio = crate::controller::Studio::new(Scene::read(&model.glb).unwrap(), s);
+        studio.command(s, "tab:jiggle");
+        if let Ok(actions) = std::env::var("NYA_CONTROLS") {
+            for cmd in actions.split(',') {
+                studio.command(s, cmd);
             }
         }
-        if let Ok(raw) = std::fs::read("test-results/native/controls.json") {
-            if let Ok(snapshot) = serde_json::from_slice(&raw) {
-                s.sync(&snapshot)
-            }
-        }
+        studio.tick(s, 0.28);
+        s.stage.set(
+            852,
+            716,
+            studio.draw(Frame {
+                width: 852,
+                height: 716,
+                preview: false,
+                aa: true,
+                transparent: false,
+            }),
+        );
     }
     rune::run(rune::AppSpec::<State> {
         scenes: &[("studio", inspector)],
@@ -365,20 +504,8 @@ mod tests {
         assert_eq!(shortcut("L"), Some("loop"));
         assert_eq!(shortcut("p"), Some("motion-toggle"));
         assert_eq!(shortcut("loop"), None);
-        let mut state = State::default();
-        assert!(!state.looping);
-        for motion in ["on", "pause", "off"] {
-            for enabled in [true, false] {
-                state.sync(&serde_json::json!({
-                    "motion": motion, "loop": enabled, "camera": true, "live": true
-                }));
-                assert_eq!(state.looping, enabled);
-                assert_eq!(state.motion, motion);
-                assert!(state.camera && state.live);
-            }
-        }
-        state.sync(&serde_json::json!({"loop": "true"}));
-        assert!(!state.looping);
+        assert_eq!(shortcut("w"), Some("detail-wave"));
+        assert!(!State::default().looping);
     }
 
     #[test]
@@ -388,7 +515,9 @@ mod tests {
                 model: "Langes Modell mit sehr vielen Buchstaben ".repeat(3),
                 ..State::default()
             };
-            s.sync(&serde_json::json!({"loop": true, "camera": true, "live": true}));
+            s.looping = true;
+            s.live = true;
+            s.camera = true;
             let mut ui = Runtime::new(
                 s,
                 view,
@@ -424,7 +553,7 @@ mod tests {
             assert_eq!(ui.state.command.take().as_deref(), shortcut("L"));
             // The renderer owns the actual playback state until it replies.
             assert!(ui.state.looping);
-            ui.state.sync(&serde_json::json!({"loop": false}));
+            ui.state.looping = false;
             assert!(!ui.state.looping);
         }
     }

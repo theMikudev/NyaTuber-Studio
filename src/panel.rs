@@ -2,7 +2,8 @@
 //! snapshot, so presets, keyboard commands and manual edits share one state.
 use crate::ui::State;
 use rune::{
-    canvas, col, el, row, text, Color, Cursor, Drag, El, LineCap, Phase, Shape, TextStyle, Tx,
+    canvas, col, el, row, text, Align, Color, Cursor, Drag, El, LineCap, Phase, Shape, TextStyle,
+    Tx,
 };
 
 const WIDTH: f32 = 328.;
@@ -17,6 +18,8 @@ const TEAL: u32 = 0x087482;
 const CYAN: u32 = 0x09adbc;
 const PALE: u32 = 0xe6fafa;
 const PINK: u32 = 0xf42e86;
+const WAVE: &str = "M2 12H4Q5 12 6 8Q8 1 10 12Q12 23 14 12Q16 3 18 12Q19 16 20 12H22";
+const RESET: &str = "M4 5V11H10M4 11A8 8 0 1 1 6 18";
 
 fn rgb(value: u32) -> Color {
     Color::srgb(value)
@@ -243,6 +246,7 @@ fn tabs(tab: &str) -> El {
             "tab:face",
             "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0ZM9 10v1M15 10v1M8.5 14Q12 19 15.5 14",
         ),
+        ("jiggle", "Jiggle", "tab:jiggle", WAVE),
         (
             "rig",
             "Rig",
@@ -259,14 +263,14 @@ fn tabs(tab: &str) -> El {
             .grow(1.)
             .h_full()
             .center()
-            .gap(6.)
+            .gap(4.)
             .hover_fill(rgb(WASH))
             .border_sides(
                 [0., 0., if active { 3. } else { 1. }, 0.],
                 rgb(if active { CYAN } else { RULE }),
             )
-            .child(symbol(path, ink, 17.))
-            .child(label(name, 13., if active { 650. } else { 550. }, ink));
+            .child(symbol(path, ink, 15.))
+            .child(label(name, 12.5, if active { 650. } else { 550. }, ink));
         bar = bar.child(action(item, cmd, name).role("tab").a11y_selected(active));
     }
     flexible(bar, 36., 46.)
@@ -329,6 +333,44 @@ const FACE: [Field; 6] = [
     ("smile", "Mundwinkel", -100, 100),
     ("vowel", "Mund öffnen", 0, 100),
 ];
+const MOTION: [Field; 5] = [
+    ("Haare", "Haare", 0, 100),
+    ("Schweif", "Schweif", 0, 100),
+    ("Ohren", "Ohren", 0, 100),
+    ("Haltung", "Haltung", 0, 100),
+    ("Krawatte", "Krawatte", 0, 100),
+];
+const JIGGLE: [Field; 4] = [
+    ("jiggle-eyes", "Augen", 0, 300),
+    ("jiggle-belly", "Bauch", 0, 300),
+    ("jiggle-legs", "Beine", 0, 300),
+    ("jiggle-chest", "Brust / Oberweite", 0, 300),
+];
+const DETAIL: Field = ("detail", "Federweg des Augendetails", 0, 100);
+const AXES: [Field; 3] = [
+    ("x", "X-Achse", -120, 120),
+    ("y", "Y-Achse", -120, 120),
+    ("z", "Z-Achse", -120, 120),
+];
+
+fn initial(id: &str) -> i32 {
+    if id == "detail" {
+        97
+    } else if JIGGLE.iter().chain(&MOTION).any(|field| field.0 == id) {
+        100
+    } else {
+        0
+    }
+}
+
+fn readout(id: &str, value: i32) -> String {
+    match (id, value) {
+        ("yaw" | "x" | "y" | "z", _) => format!("{value}°"),
+        (_, 0) if id.starts_with("jiggle-") => "0 % · Aus".into(),
+        (_, 300) if id.starts_with("jiggle-") => "300 % · extrem".into(),
+        _ => format!("{value} %"),
+    }
+}
 
 fn slider(s: &State, (id, name, min, max): Field) -> El {
     const RADIUS: f32 = 6.5;
@@ -337,13 +379,11 @@ fn slider(s: &State, (id, name, min, max): Field) -> El {
         .control
         .get(id)
         .copied()
-        .unwrap_or_default()
+        .unwrap_or_else(|| initial(id))
         .clamp(min, max);
-    let readout = if id == "yaw" {
-        format!("{value}°")
-    } else {
-        format!("{value} %")
-    };
+    let readout = readout(id, value);
+    let jiggle = id.starts_with("jiggle-");
+    let boosted = jiggle && value > 100;
     let position = |v: i32| RADIUS + LENGTH * (v - min) as f32 / (max - min) as f32;
     let x = position(value);
     let zero = position(0);
@@ -392,11 +432,32 @@ fn slider(s: &State, (id, name, min, max): Field) -> El {
                 .absolute(zero.min(x), 6.),
         );
     }
+    if jiggle {
+        // The small mark remains at the authored 100% response. Only the
+        // additional travel beyond that point uses the accent colour.
+        let normal = position(100);
+        if boosted {
+            track = track.child(
+                el().size(x - normal, 4.)
+                    .radius(2.)
+                    .fill(rgb(PINK))
+                    .absolute(normal, 6.),
+            );
+        }
+        track = track.child(
+            el().key(format!("normal:{id}"))
+                .size(2., 16.)
+                .radius(1.)
+                .fill(rgb(TEAL))
+                .absolute(normal - 1., 0.)
+                .a11y_hidden(),
+        );
+    }
     track = track.child(
         el().size(13., 13.)
             .radius(RADIUS)
             .fill(Color::WHITE)
-            .border(2., rgb(0x078f9e))
+            .border(2., rgb(if boosted { PINK } else { 0x078f9e }))
             .shadow(1., 2., Color::srgba(0x003c7029))
             .absolute(x - RADIUS, 8. - RADIUS),
     );
@@ -405,11 +466,16 @@ fn slider(s: &State, (id, name, min, max): Field) -> El {
         .center_y()
         .justify_between()
         .child(label(name, 12.5, 500., 0x293750))
-        .child(label(&readout, 12., 500., MUTED));
+        .child(label(
+            &readout,
+            12.,
+            500.,
+            if boosted { 0xb01a5a } else { MUTED },
+        ));
     col().w(INNER).h(31.).child(title).child(track)
 }
 
-fn rig(s: &State) -> El {
+fn rig() -> El {
     let mut views = row().w_full().h(34.).gap(4.);
     for (name, cmd) in [
         ("Vorne", "view:front"),
@@ -427,11 +493,7 @@ fn rig(s: &State) -> El {
             .child(label(name, 12., 600., LABEL));
         views = views.child(action(button, cmd, name));
     }
-    let hint = if s.advanced {
-        "Wähle einen Knochen am Modell oder in der Liste."
-    } else {
-        "Öffne die Rig-Details, um Knochen zu drehen und Gewichte zu prüfen."
-    };
+    let hint = "Öffne die Rig-Details, um Knochen zu drehen und Gewichte zu prüfen.";
     col()
         .w_full()
         .justify_center()
@@ -443,7 +505,195 @@ fn rig(s: &State) -> El {
         .child(label(hint, 13., 450., LABEL).w(INNER).wrap())
 }
 
+fn sliders(s: &State, parent: El, fields: &[Field]) -> El {
+    fields
+        .iter()
+        .fold(parent, |items, &field| items.child(slider(s, field)))
+}
+
+fn selector(
+    value: &str,
+    title: &'static str,
+    previous: (&'static str, &'static str),
+    next: (&'static str, &'static str),
+) -> El {
+    let arrow = |(command, name), path| {
+        let tile = el()
+            .size(34., 28.)
+            .radius(8.)
+            .center()
+            .fill(rgb(WASH))
+            .hover_fill(rgb(PALE))
+            .child(symbol(path, TEAL, 16.));
+        action(tile, command, name).help(name)
+    };
+    let display = if value.is_empty() { title } else { value };
+    row()
+        .w_full()
+        .h(28.)
+        .center_y()
+        .justify_between()
+        .role("group")
+        .label(title)
+        .child(arrow(previous, "M15 5L8 12L15 19"))
+        .child(
+            label(display, 12.5, 600., INK)
+                .w(202.)
+                .align(Align::Center)
+                .truncate()
+                .help_when_truncated(display),
+        )
+        .child(arrow(next, "M9 5L16 12L9 19"))
+}
+
+fn chip(name: &'static str, command: &'static str, icon: &str, selected: Option<bool>) -> El {
+    let active = selected.unwrap_or(false);
+    let tile = row()
+        .grow(1.)
+        .h_full()
+        .center()
+        .gap(4.)
+        .radius(8.)
+        .child(symbol(icon, if active { TEAL } else { LABEL }, 15.))
+        .child(label(name, 12., 600., if active { TEAL } else { LABEL }));
+    if selected.is_some() {
+        choice(tile, command, name, active, WASH)
+    } else {
+        action(tile.fill(rgb(WASH)).hover_fill(rgb(PALE)), command, name)
+    }
+}
+
+fn jiggle(s: &State) -> El {
+    let scale = row()
+        .w_full()
+        .h(16.)
+        .center_y()
+        .justify_between()
+        .child(label("0 % Aus", 11.5, 500., MUTED))
+        .child(label("100 % Normal", 11.5, 600., TEAL))
+        .child(label("300 % extrem", 11.5, 500., 0xb01a5a));
+    let preview = row()
+        .w_full()
+        .h(30.)
+        .center()
+        .gap(6.)
+        .radius(8.)
+        .fill(rgb(PALE))
+        .hover_fill(rgb(0xcff3f5))
+        .child(symbol(WAVE, TEAL, 17.))
+        .child(label("Augenwelle abspielen", 12., 600., TEAL));
+    sliders(s, col().w_full().justify_between().child(scale), &JIGGLE).child(action(
+        preview,
+        "detail-wave",
+        "Augenwelle abspielen",
+    ))
+}
+
+fn face_details(s: &State) -> El {
+    let layer = selector(
+        &s.part_name,
+        "Augendetail",
+        ("part-prev", "Vorheriges Augendetail"),
+        ("part-next", "Nächstes Augendetail"),
+    );
+    let wave = selector(
+        &s.wave_name,
+        "Wellenrichtung",
+        ("wave-prev", "Vorherige Wellenrichtung"),
+        ("wave-next", "Nächste Wellenrichtung"),
+    );
+    let play = row()
+        .w_full()
+        .h(30.)
+        .gap(6.)
+        .child(
+            chip("Solo", "solo", "M7 4L20 12L7 20Z", None).help("Nur dieses Augendetail abspielen"),
+        )
+        .child(chip("Welle", "detail-wave", WAVE, None).help("Alle Augendetails abspielen"))
+        .child(chip(
+            "Zeitlupe",
+            "slow",
+            "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0ZM12 7V12L16 15",
+            Some(s.slow),
+        ));
+    let mut vowels = row()
+        .w_full()
+        .h(29.)
+        .center_y()
+        .gap(6.)
+        .role("group")
+        .label("Vokal wählen")
+        .child(label("Vokal", 12.5, 600., INK));
+    for (id, name, cmd) in [
+        ("AA", "A", "sound:AA"),
+        ("IH", "I", "sound:IH"),
+        ("OU", "U", "sound:OU"),
+        ("EE", "E", "sound:EE"),
+        ("OH", "O", "sound:OH"),
+    ] {
+        let active = s.sound == id;
+        let tile = el()
+            .flex_basis(0.)
+            .grow(1.)
+            .h_full()
+            .center()
+            .radius(7.)
+            .child(label(name, 13., 600., if active { TEAL } else { LABEL }));
+        vowels = vowels.child(choice(tile, cmd, name, active, WASH));
+    }
+    col()
+        .w_full()
+        .justify_between()
+        .child(layer)
+        .child(slider(s, DETAIL))
+        .child(wave)
+        .child(play)
+        .child(el().w_full().h(1.).fill(rgb(RULE)))
+        .child(vowels)
+}
+
+fn rig_details(s: &State) -> El {
+    let bone = selector(
+        &s.bone_name,
+        "Knochen",
+        ("bone-prev", "Vorheriger Knochen"),
+        ("bone-next", "Nächster Knochen"),
+    );
+    let controls = col().w_full().justify_between().child(bone).child(
+        label("Knochen direkt am Modell auswählen", 11.5, 500., MUTED)
+            .w(INNER)
+            .h(15.)
+            .align(Align::Center),
+    );
+    let buttons = row()
+        .w_full()
+        .h(30.)
+        .gap(7.)
+        .child(chip(
+            "Gewichte",
+            "weights",
+            "M12 3V20M4 7H20M4 7L1 14Q4 17 7 14L4 7M20 7L17 14Q20 17 23 14L20 7M7 20H17",
+            Some(s.weights),
+        ))
+        .child(chip("Drehung zurücksetzen", "axis-reset", RESET, None));
+    sliders(s, controls, &AXES).child(buttons)
+}
+
 fn details(tab: &str, advanced: bool) -> El {
+    if tab == "jiggle" {
+        let title = "Jiggle auf 100 % setzen";
+        let button = row()
+            .w_full()
+            .h(36.)
+            .radius(9.)
+            .center()
+            .gap(8.)
+            .fill(rgb(PALE))
+            .hover_fill(rgb(0xcff3f5))
+            .child(symbol(RESET, TEAL, 17.))
+            .child(label(title, 12.5, 600., TEAL));
+        return action(button, "jiggle-reset", title);
+    }
     let title = match (advanced, tab) {
         (true, _) => "Details schließen",
         (false, "face") => "Augen und Mund im Detail",
@@ -469,21 +719,30 @@ fn details(tab: &str, advanced: bool) -> El {
 pub fn panel(s: &State) -> El {
     let tab = match s.tab.as_str() {
         "face" => "face",
+        "jiggle" => "jiggle",
         "rig" => "rig",
         _ => "body",
     };
-    let controls = if tab == "rig" {
-        rig(s)
-    } else {
-        let fields: &[Field] = if tab == "face" { &FACE } else { &BODY };
-        fields
-            .iter()
-            .fold(col().w_full().justify_between(), |col, field| {
-                col.child(slider(s, *field))
-            })
+    let advanced = s.advanced && tab != "jiggle";
+    let fields = || col().w_full().justify_between();
+    let controls = match (tab, advanced) {
+        ("jiggle", _) => jiggle(s),
+        ("face", true) => face_details(s),
+        ("rig", true) => rig_details(s),
+        ("body", true) => sliders(
+            s,
+            fields().child(label("Bewegungsstärke", 13., 600., INK).h(17.)),
+            &MOTION,
+        ),
+        ("face", false) => sliders(s, fields(), &FACE),
+        ("rig", false) => rig(),
+        _ => sliders(s, fields(), &BODY),
     };
     let form = flexible(
-        controls.role("tabpanel").key(format!("sheet:{tab}")),
+        controls.role("tabpanel").key(format!(
+            "sheet:{tab}{}",
+            if advanced { ":details" } else { "" }
+        )),
         186.,
         if tab == "face" { 309. } else { 269. },
     );
@@ -515,7 +774,7 @@ pub fn panel(s: &State) -> El {
         .child(el().grow(12.).flex_basis(9.).min_h(9.))
         .child(el().w_full().h(1.).fill(rgb(RULE)))
         .child(space(9., 16.))
-        .child(details(tab, s.advanced))
+        .child(details(tab, advanced))
         .child(space(9., 18.))
 }
 
@@ -524,9 +783,16 @@ mod tests {
     use super::*;
     use rune::{Env, Runtime};
 
-    fn inspector(tab: &str, height: f32, scale: f32) -> Runtime<State> {
+    fn inspector(tab: &str, advanced: bool, height: f32, scale: f32) -> Runtime<State> {
         let mut s = State::default();
         tab.clone_into(&mut s.tab);
+        s.advanced = advanced;
+        s.part_name = "Rechts · Lichtreflex 11".into();
+        s.wave_name = "Gegen den Uhrzeigersinn".into();
+        s.bone_name = "Ein langer Name eines Knochens am Modell".into();
+        s.slow = true;
+        s.weights = true;
+        s.sound = "OH".into();
         let mut ui = Runtime::new(
             s,
             |state, _| panel(state),
@@ -542,7 +808,7 @@ mod tests {
 
     #[test]
     fn compact_panel_commands_and_views_are_reachable() {
-        let mut ui = inspector("rig", 526., 1.25);
+        let mut ui = inspector("rig", false, 526., 1.25);
         for key in [
             "pose:rest",
             "pose:wave",
@@ -555,6 +821,7 @@ mod tests {
             "mood:wow",
             "tab:body",
             "tab:face",
+            "tab:jiggle",
             "tab:rig",
             "motion:on",
             "motion:pause",
@@ -582,9 +849,21 @@ mod tests {
 
     #[test]
     fn drag_all_controls_to_both_ends() {
-        for (tab, fields) in [("body", &BODY[..]), ("face", &FACE[..])] {
-            let mut ui = inspector(tab, 526., 1.);
-            let footer = ui.presented("details").unwrap().0[1];
+        for (tab, advanced, fields) in [
+            ("body", false, &BODY[..]),
+            ("face", false, &FACE[..]),
+            ("jiggle", false, &JIGGLE[..]),
+            ("body", true, &MOTION[..]),
+            ("face", true, std::slice::from_ref(&DETAIL)),
+            ("rig", true, &AXES[..]),
+        ] {
+            let mut ui = inspector(tab, advanced, 526., 1.);
+            let reset = if tab == "jiggle" {
+                "jiggle-reset"
+            } else {
+                "details"
+            };
+            let footer = ui.presented(reset).unwrap().0[1];
             let mut bottom = 0.;
             for &(id, _, min, max) in fields {
                 let key = format!("control:{id}");
@@ -604,5 +883,86 @@ mod tests {
                 assert_eq!(ui.state.command.take(), Some(format!("{key}:{max}")));
             }
         }
+    }
+
+    #[test]
+    fn advanced_commands_are_reachable_and_replace_the_basic_form() {
+        let cases: [(&str, &str, &[&str]); 4] = [
+            ("body", "control:yaw", &["details"]),
+            (
+                "face",
+                "control:look",
+                &[
+                    "part-prev",
+                    "part-next",
+                    "wave-prev",
+                    "wave-next",
+                    "solo",
+                    "detail-wave",
+                    "slow",
+                    "sound:AA",
+                    "sound:IH",
+                    "sound:OU",
+                    "sound:EE",
+                    "sound:OH",
+                    "details",
+                ],
+            ),
+            ("jiggle", "details", &["detail-wave", "jiggle-reset"]),
+            (
+                "rig",
+                "view:front",
+                &["bone-prev", "bone-next", "weights", "axis-reset", "details"],
+            ),
+        ];
+        for (tab, absent, commands) in cases {
+            for (height, scale) in [(526., 1.25), (766., 1.)] {
+                let mut ui = inspector(tab, true, height, scale);
+                assert!(ui.presented(absent).is_none());
+                for key in ["tab:body", "tab:face", "tab:jiggle", "tab:rig"]
+                    .into_iter()
+                    .chain(commands.iter().copied())
+                {
+                    let ([x, y, w, h], _) =
+                        ui.presented(key).unwrap_or_else(|| panic!("Missing {key}"));
+                    assert!(
+                        x >= 0.
+                            && y >= 0.
+                            && w > 20.
+                            && h >= 24.
+                            && x + w <= WIDTH + 0.5
+                            && y + h <= height + 0.5,
+                        "{tab} {key} at {x} {y} {w} {h}"
+                    );
+                    let (x, y) = ui.find(key).unwrap();
+                    ui.pointer_down(x, y);
+                    ui.pointer_up(x, y);
+                    ui.frame(1. / 60.);
+                    assert_eq!(ui.state.command.take().as_deref(), Some(key));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn jiggle_defaults_and_tick_mark_are_at_one_third_of_the_drag_range() {
+        let mut ui = inspector("jiggle", false, 526., 1.);
+        for (id, _, min, max) in JIGGLE {
+            assert_eq!((min, initial(id), max), (0, 100, 300));
+            assert_eq!(readout(id, 0), "0 % · Aus");
+            assert_eq!(readout(id, 300), "300 % · extrem");
+            let key = format!("control:{id}");
+            let ([x, y, w, h], _) = ui.presented(&key).unwrap();
+            let ([mark, _, width, _], _) = ui.presented(&format!("normal:{id}")).unwrap();
+            let normal = x + 6.5 + (w - 13.) / 3.;
+            assert!((mark + width / 2. - normal).abs() <= 1.);
+            ui.pointer_down(normal, y + h / 2.);
+            ui.pointer_up(normal, y + h / 2.);
+            ui.frame(1. / 60.);
+            assert_eq!(ui.state.command.take(), Some(format!("{key}:100")));
+        }
+        assert_eq!(readout("z", -120), "-120°");
+        assert_eq!(initial("detail"), 97);
+        assert!(MOTION.iter().all(|field| initial(field.0) == 100));
     }
 }

@@ -1,4 +1,4 @@
-//! Rune draws into the Tao window. WebView2 occupies only the model viewport.
+//! Rune owns a single native surface in a Tao window.
 use crate::ui::{view, State};
 use rune::{
     embed::LayerHost,
@@ -18,14 +18,6 @@ use tao::{
     keyboard::Key as TaoKey,
     window::{CursorIcon, Window},
 };
-use wry::{
-    dpi::{LogicalPosition, LogicalSize},
-    Rect,
-};
-
-const HEADER: f64 = 64.0;
-const SIDEBAR: f64 = 328.0;
-
 pub struct Host {
     ui: LayerHost<State>,
     cursor: (f32, f32),
@@ -87,8 +79,6 @@ impl Host {
 
     /// Drive Rune's animation clock and deliver a queued action exactly once.
     pub fn frame(&mut self) -> Option<String> {
-        // The WebGL child has its own render loop. The parent only needs a
-        // swapchain image on input, repaint, a Rune wake or an active animation.
         if !self.minimized
             && (self.redraw.swap(false, Ordering::AcqRel)
                 || self.wake_at.is_some_and(|t| t <= Instant::now()))
@@ -105,18 +95,11 @@ impl Host {
         self.ui.runtime_mut().state.command.take()
     }
 
-    pub fn bounds(&self, window: &Window) -> Rect {
-        let size = window.inner_size().to_logical::<f64>(window.scale_factor());
-        let (top, right) = if self.ui.runtime().state.clean {
-            (0.0, 0.0)
-        } else {
-            (HEADER, SIDEBAR)
-        };
-        Rect {
-            position: LogicalPosition::new(0.0, top).into(),
-            size: LogicalSize::new((size.width - right).max(1.0), (size.height - top).max(1.0))
-                .into(),
-        }
+    pub fn state(&self) -> &State {
+        &self.ui.runtime().state
+    }
+    pub fn visible(&self) -> bool {
+        !self.minimized
     }
 
     fn resize(&mut self, width: u32, height: u32, scale: f64) {
@@ -139,8 +122,7 @@ impl Host {
             Cursor::NotAllowed => CursorIcon::NotAllowed,
             _ => CursorIcon::Default,
         };
-        // Tao calls Win32 SetCursor immediately. Only do this while over Rune,
-        // leaving WebView2 in control of the cursor over its own child window.
+
         if self.icon != next {
             self.icon = next;
             window.set_cursor_icon(next);
@@ -171,6 +153,7 @@ impl Host {
                 let rt = self.ui.runtime_mut();
                 if !*focused {
                     self.mods = Mods::default();
+                    rt.state.shifted = false;
                     rt.cancel_pointer();
                 }
                 rt.window_focus(*focused);
@@ -184,8 +167,6 @@ impl Host {
                 let rt = self.ui.runtime_mut();
                 match state {
                     ElementState::Pressed => {
-                        // The WebView child can still own keyboard focus when
-                        // Tao gets the first click back on a native control.
                         if !rt.window_focused() {
                             rt.window_focus(true);
                         }
@@ -204,9 +185,21 @@ impl Host {
                     MouseScrollDelta::PixelDelta(position) => position.y as f32 / scale,
                     _ => return,
                 };
-                self.ui
-                    .runtime_mut()
-                    .wheel(self.cursor.0, self.cursor.1, dy);
+                let size = window.inner_size().to_logical::<f32>(scale as f64);
+                let (x, y) = self.cursor;
+                let (top, right) = if self.state().clean {
+                    (0., 0.)
+                } else {
+                    (64., 328.)
+                };
+                if x >= 0. && x < size.width - right && y >= top && !self.state().model.is_empty() {
+                    let factor = (dy * 0.0016).clamp(-0.55, 0.55).exp();
+                    self.state_mut()
+                        .navigation
+                        .push(crate::ui::Input::Zoom(factor, glam::Vec2::new(x, y - top)));
+                } else {
+                    self.ui.runtime_mut().wheel(x, y, dy);
+                }
             }
             WindowEvent::Touch(t) => {
                 let phase = match t.phase {
@@ -225,6 +218,7 @@ impl Host {
                 );
             }
             WindowEvent::ModifiersChanged(m) => {
+                self.state_mut().shifted = m.shift_key();
                 self.mods = Mods {
                     shift: m.shift_key(),
                     ctrl: m.control_key(),

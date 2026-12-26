@@ -1,9 +1,5 @@
 /target/
-/dist/
-/node_modules/
-/test-results/
 *.nyatube
 *.glb
 *.blend
 *.exe
-*.exe.WebView2/

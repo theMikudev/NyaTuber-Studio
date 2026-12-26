@@ -60,6 +60,8 @@ pub fn pack(path: &Path, output: &Path, name: &str) -> Result<(), String> {
     file.write_all(&packed).map_err(|e| e.to_string())
 }
 
+pub mod face;
+pub mod motion;
 pub mod render;
 pub mod rig;
 pub mod scene;
