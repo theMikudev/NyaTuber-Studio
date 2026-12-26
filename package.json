@@ -1,0 +1,17 @@
+{
+  "name": "nyatuber-studio",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "build": "node web/build.cjs",
+    "test": "node tests/studio.cjs"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "2.6.2",
+    "esbuild": "0.25.11",
+    "playwright": "1.56.1"
+  }
+}

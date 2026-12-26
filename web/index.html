@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>NyaTuber Studio</title>
+  <link rel="stylesheet" href="/studio.css">
+
+</head>
+<body class="empty">
+  <svg aria-hidden="true" class="icons" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 19V5q0-1.5 2-1.5h5l2 3h7q2 0 2 2v2M3 19q0 1.5 2 1.5h14l3-10H6Z"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4.2 9a8 8 0 1 1 .8 8M4 3.8V9h5.3"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 6.5h3l1.5-2.7h7L17 6.5h3a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.5a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4.1"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/><circle cx="12" cy="12" r="2.6"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5M4 4l5 5m6 0 5-5M4 20l5-5m6 0 5 5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-orbit" viewBox="0 0 24 24"><path d="M8.8 15.9C4.8 15.3 2 13.8 2 12c0-2.25 4.48-4.1 10-4.1S22 9.75 22 12c0 1.65-2.4 3-5.8 3.7m-1.6-2.5 2 2.4-1.8 2.6M12 4.4v4.7m0 5.8v4.7"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="3"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4 20 12 7 20Z" fill="currentColor"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.45 2.45 0 1 1 4.55 1.3c-.84 1.35-2.15 1.33-2.15 3.06M12 16.8h.01" stroke-width="1.85"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 13 4.25 4.25L19 7.5" stroke-width="2.4"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="flow-out" viewBox="0 0 24 24"><path d="M8.5 12H2l3.5-3.5M2 12l3.5 3.5m10-3.5H22l-3.5-3.5M22 12l-3.5 3.5"/><circle cx="12" cy="12" r="1"/></symbol>
+    <symbol id="flow-in" viewBox="0 0 24 24"><path d="M1.5 12h7L5 8.5M8.5 12 5 15.5m17.5-3.5h-7L19 8.5M15.5 12l3.5 3.5"/><circle cx="12" cy="12" r="1"/></symbol>
+    <symbol id="flow-right" viewBox="0 0 24 24"><path d="M3 12h17m-6-6 6 6-6 6"/></symbol>
+    <symbol id="flow-left" viewBox="0 0 24 24"><path d="M21 12H4m6-6-6 6 6 6"/></symbol>
+    <symbol id="flow-down" viewBox="0 0 24 24"><path d="M12 3v17m-6-6 6 6 6-6"/></symbol>
+    <symbol id="flow-up" viewBox="0 0 24 24"><path d="M12 21V4m-6 6 6-6 6 6"/></symbol>
+    <symbol id="flow-cw" viewBox="0 0 24 24"><path d="M20 9a8.3 8.3 0 1 0 0 6M20 4v5h-5"/></symbol>
+    <symbol id="flow-ccw" viewBox="0 0 24 24"><path d="M4 9a8.3 8.3 0 1 1 0 6M4 4v5h5"/></symbol>
+    <symbol id="i-body" viewBox="0 0 24 24"><circle cx="12" cy="4.7" r="2.15"/><path d="m4 8.5 8 1.3 8-1.3M12 10v4m-3 7 3-7 3 7"/></symbol>
+    <symbol id="i-face" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.6 10v1m6.8-1v1m-6.3 3.1a3.5 3.5 0 0 0 5.8 0"/></symbol>
+    <symbol id="i-rig" viewBox="0 0 24 24"><circle cx="6" cy="17.5" r="2.8"/><circle cx="8.5" cy="6" r="2.8"/><circle cx="18" cy="14" r="2.8"/><path d="m6.7 14.7 1.1-6m2.8-.8 5.2 4.3M9 16.65l6.3-1.85"/></symbol>
+    <symbol id="i-mouse" viewBox="0 0 24 24"><rect x="5.5" y="2.5" width="13" height="19" rx="6.5"/><path d="M12 6v3"/></symbol>
+  </svg>
+  <header id="mast">
+    <div class="brand">
+      <!-- EMBLEM -->
+      <b>NyaTuber <span>Studio</span></b>
+      <span class="brand-title" id="model-name"></span>
+    </div>
+    <span class="version">v0.1.0</span>
+    <nav class="head-actions" aria-label="Datei und Ansicht">
+      <button id="open" title="Modell öffnen (Strg+O)" aria-label="Modell öffnen"><svg><use href="#i-open"/></svg><span>Öffnen</span></button>
+      <button id="camera" title="Webcam auswählen" aria-label="Kamera"><svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="13.5" height="14" rx="2.7"/><path d="M16 10l5.5-3v10L16 14Z"/></svg><span>Kamera</span></button>
+      <button id="reset" title="Alle Einstellungen zurücksetzen (R)" aria-label="Alle Einstellungen zurücksetzen"><svg><use href="#i-reset"/></svg><span>Zurücksetzen</span></button>
+      <button id="save" class="strong" title="Freigestelltes PNG der aktuellen Ansicht speichern"><svg><use href="#i-camera"/></svg><span>PNG speichern</span></button>
+    </nav>
+  </header>
+  <!-- WELCOME -->
+  <main>
+    <section class="stage" id="stage" data-paper="mist" aria-label="Modellansicht">
+      <div id="surface">
+        <canvas id="figure" tabindex="0" aria-label="Modell in 3D. Ziehen zum Drehen, Mausrad zum Zoomen, Umschalttaste und Ziehen zum Verschieben. Alternativ die Pfeiltasten sowie Plus und Minus verwenden."></canvas>
+        <canvas id="guides" aria-hidden="true"></canvas>
+      </div>
+      <div id="loading" role="status"><span class="spinner"></span><span id="load-text">Modell wird geladen …</span></div>
+      <noscript>Zum Anzeigen der 3D-Figur muss JavaScript aktiviert sein.</noscript>
+      <div class="stage-ui" id="stage-ui">
+        <div class="scene-tools">
+          <div class="toolstack glass">
+            <button id="zin" aria-label="Vergrößern" title="Vergrößern (+)"><svg><use href="#i-plus"/></svg></button>
+            <button id="fit" aria-label="Ganze Figur einpassen" title="Ganze Figur einpassen (F)"><svg><use href="#i-fit"/></svg></button>
+            <button id="zout" aria-label="Verkleinern" title="Verkleinern (−)"><svg><use href="#i-minus"/></svg></button>
+          </div>
+          <output id="zoom-value">100 %</output>
+        </div>
+        <div class="papers glass" role="group" aria-label="Hintergrund">
+          <button data-paper="mist" aria-label="Studio" aria-pressed="true" title="Studio"><i></i></button>
+          <button data-paper="silk" aria-label="Weiß" aria-pressed="false" title="Weiß"><i></i></button>
+          <button data-paper="night" aria-label="Nachtblau" aria-pressed="false" title="Nachtblau"><i></i></button>
+        </div>
+        <div class="transport">
+          <div class="views glass" role="group" aria-label="Kamera">
+            <button data-view="front" title="Von vorne (1)" aria-pressed="true">Vorne</button>
+            <button data-view="side" title="Von der Seite (2)" aria-pressed="false">Seite</button>
+            <button data-view="back" title="Von hinten (3)" aria-pressed="false">Hinten</button>
+            <button data-view="portrait" title="Porträt (4)" aria-pressed="false">Porträt</button>
+          </div>
+          <button id="spin" class="square glass" title="Automatisch drehen (Leertaste)" aria-label="Automatisch drehen" aria-pressed="false"><svg><use href="#i-orbit"/></svg></button>
+        </div>
+        <button id="help" class="square glass" title="Bedienung" aria-label="Bedienung" aria-expanded="false" aria-controls="helpbox"><svg><use href="#i-help"/></svg></button>
+        <button id="clean" class="square glass" title="Nur Modell anzeigen (H)" aria-label="Nur Modell anzeigen"><svg><use href="#i-expand"/></svg></button>
+        <aside id="helpbox" hidden>
+          <h2>Bedienung</h2>
+          <dl><dt>Drehen</dt><dd>Ziehen</dd><dt>Verschieben</dt><dd>Rechts ziehen oder zwei Finger</dd><dt>Zoomen</dt><dd>Scrollen oder aufziehen</dd><dt>Einpassen</dt><dd>Doppelklick oder F</dd><dt>Ansichten</dt><dd>1 – 4</dd><dt>Bewegung pausieren</dt><dd>P</dd><dt>Blinzeln</dt><dd>B</dd><dt>Welle beider Augen</dt><dd>W</dd><dt>Nur Modell</dt><dd>H</dd></dl>
+          <p>Alle Änderungen bleiben in diesem Fenster. Das PNG zeigt die aktuelle Pose vor transparentem Hintergrund.</p>
+        </aside>
+      </div>
+      <button id="exitclean" class="square glass" title="Bedienung einblenden (Esc)" aria-label="Bedienung einblenden" hidden><svg><use href="#i-close"/></svg></button>
+      <span id="toast" role="status" hidden></span>
+    </section>
+    <aside id="inspector" aria-label="Figur einstellen">
+      <div class="inspector-main">
+        <section>
+          <h2>Pose</h2>
+          <div class="presets" role="group" aria-label="Pose wählen">
+            <button data-pose="rest" aria-pressed="true">
+              <svg viewBox="0 0 58 48" aria-hidden="true">
+                <path class="hair" d="M24 8c-5.6-2.9-8.3 3-8.2 8.4.1 4.3-1.6 7.2-5 10 5 0 10.1-3.2 10.9-9.4l1-6m11.3-3c5.6-2.9 8.3 3 8.2 8.4-.1 4.3 1.6 7.2 5 10-5 0-10.1-3.2-10.9-9.4l-1-6"/>
+                <circle cx="29" cy="9" r="5.3"/><path d="m21 32 4.3-8.5-1.4-6q5-2 10.2 0l-1.4 6L37 32a27 27 0 0 1-16 0ZM24 18l-7 13m17-13 7 13M26.4 33.4l-.8 10.8m6-10.8.8 10.8"/>
+              </svg>
+              <span>Neutral</span>
+            </button>
+            <button data-pose="wave" aria-pressed="false">
+              <svg viewBox="0 0 58 48" aria-hidden="true">
+                <path class="hair" d="M24 7c-5.5-2-7.5 3-7.2 8.5.3 4-1 7-4.3 10 5 0 9.6-3.3 10-9.6l.6-6M35 9c5.6-2.5 8 3 8.3 8.6.1 4.3 1.9 6.7 5.4 9.5-5-.1-10.3-2.8-11.4-9.1l-1.2-6"/>
+                <circle cx="29.5" cy="9" r="5.3"/><path d="m21 32 4.3-8.5-1.4-6q5-2 10.2 0l-1.4 6L37 32a27 27 0 0 1-16 0ZM24 18l-9 4-5-10m24 6 6.5 13M26.4 33.4l-.8 10.8m6-10.8.8 10.8"/>
+                <path class="gesture" d="m11 7 .9-3M7 8 5.5 6M5 12l-3.3-.2"/>
+              </svg>
+              <span>Winken</span>
+            </button>
+            <button data-pose="stage" aria-pressed="false">
+              <svg viewBox="0 0 58 48" aria-hidden="true">
+                <path class="hair" d="M24 9c-6-2.6-7.8 3-8.2 8.4-.3 4.3-2.6 6.8-6 9.5 5 0 11.4-3 12.1-9.3l1-6M34 7.5c5.5-3 8.6 2 8.2 8.4-.3 4.3 1.5 7.2 5 10-5 0-10.2-3.2-11-9.4l-1-6"/>
+                <circle cx="29" cy="8.8" r="5.3"/><path d="m21 32 4.3-8.5-1.4-6q5-2 10.2 0l-1.4 6L37 32a27 27 0 0 1-16 0ZM24 18l-10 3L4 18m30 0 10 3 10-3M26.4 33.4l-.8 10.8m6-10.8.8 10.8"/>
+                <path class="gesture" d="M47 6v6m-3-3h6"/>
+              </svg>
+              <span>Bühne</span>
+            </button>
+          </div>
+        </section>
+        <section class="mood">
+          <div class="section-row">
+            <h2>Ausdruck</h2><output id="mood-label">Neutral</output>
+            <button type="button" id="blink" title="Blinzeln mit einzeln nachfedernden Irisdetails (B)" aria-label="Blinzeln">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9.5q9.5 10 19 0M5.5 12.5 3.3 15m6.5-.8-.8 3m5.2-3 .8 3m3.5-4.7 2.2 2.5"/><path class="gesture" d="M17 3v4m-2-2h4"/></svg>
+              <span>Blinzeln</span>
+            </button>
+          </div>
+          <div class="faces" role="group" aria-label="Ausdruck wählen">
+            <button data-mood="plain" aria-label="Neutral" title="Neutral" aria-pressed="true"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12"/><path d="M11.5 13.5v1.4m9-1.4v1.4m-7.8 5h6.6"/></svg></button>
+            <button data-mood="smile" aria-label="Lächeln" title="Lächeln" aria-pressed="false"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12"/><path d="M11.5 13v1.4m9-1.4v1.4M11 18.5q5 6.5 10 0"/></svg></button>
+            <button data-mood="wink" aria-label="Zwinkern" title="Zwinkern" aria-pressed="false"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12"/><path d="M11 13v1.5m7 .1q2-3 4-.5M11.5 19q4.7 6.2 9.2-.5"/></svg></button>
+            <button data-mood="joy" aria-label="Freude" title="Freude" aria-pressed="false"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12"/><path d="M9.4 14q2-4 4 0m5.1 0q2-4 4 0m-11.9 4a5.4 4.6 0 0 0 10.8 0Z"/></svg></button>
+            <button data-mood="wow" aria-label="Staunen" title="Staunen" aria-pressed="false"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12"/><path d="M11.5 12v1.8m9-1.8v1.8"/><ellipse cx="16" cy="20" rx="2.85" ry="3.3"/></svg></button>
+          </div>
+        </section>
+        <div id="tabs" role="tablist" aria-label="Feinsteuerung">
+          <button id="tab-body" role="tab" aria-selected="true" aria-controls="sheet-body" data-tab="body"><svg><use href="#i-body"/></svg>Körper</button>
+          <button id="tab-face" role="tab" aria-selected="false" aria-controls="sheet-face" data-tab="face"><svg><use href="#i-face"/></svg>Gesicht</button>
+          <button id="tab-rig" role="tab" aria-selected="false" aria-controls="sheet-rig" data-tab="rig"><svg><use href="#i-rig"/></svg>Rig</button>
+        </div>
+        <section id="sheet-body" class="sheet" role="tabpanel" aria-labelledby="tab-body">
+          <div class="motion-panel">
+            <div class="section-row">
+              <span id="motion-title">Bewegung</span>
+              <div id="motion-modes" role="group" aria-labelledby="motion-title">
+                <button type="button" data-motion="on" title="Automatische Bewegung und Nachfedern einschalten">An</button>
+                <button type="button" data-motion="pause" title="Aktuellen Moment festhalten (P)">Pause</button>
+                <button type="button" data-motion="off" title="Nur die eingestellte Pose zeigen">Aus</button>
+              </div>
+            </div>
+            <details id="motion-levels">
+              <summary>Stärke je Bereich<svg aria-hidden="true"><use href="#i-down"/></svg></summary>
+              <div id="motion-sliders"></div>
+            </details>
+          </div>
+        </section>
+        <section id="sheet-face" class="sheet" role="tabpanel" aria-labelledby="tab-face" hidden>
+          <details id="jelly-details">
+            <summary>Jelly je Detail<svg aria-hidden="true"><use href="#i-down"/></svg></summary>
+            <div id="wave-controls">
+              <div class="section-row">
+                <span id="direction-title">Wellenrichtung<small>In der Vorderansicht</small></span>
+                <label class="switch" title="Vorschau und Blinzeln mit halber Geschwindigkeit abspielen"><input type="checkbox" id="wave-slow"><i></i>Zeitlupe</label>
+              </div>
+              <div id="wave-directions" role="radiogroup" aria-labelledby="direction-title"></div>
+              <output id="wave-name" aria-live="polite"></output>
+              <button type="button" class="preview" id="detail-wave" title="Beide Augen bleiben während der ganzen Welle geöffnet (W)" aria-keyshortcuts="W">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m7 4 12 8-12 8Z" fill="currentColor"/></svg>Welle beider Augen
+              </button>
+            </div>
+            <div class="detail-select">
+              <label>Auge<select id="detail-side"><option value="L">Links</option><option value="R">Rechts</option></select></label>
+              <label>Detail<select id="detail-part"></select></label>
+            </div>
+            <div id="detail-slider"></div>
+            <button type="button" class="preview" id="detail-pulse" title="Nur das ausgewählte Detail bei offenen Augen bewegen">Einzelimpuls testen</button>
+          </details>
+        </section>
+        <section id="sheet-rig" class="sheet" role="tabpanel" aria-labelledby="tab-rig" hidden>
+          <div class="switches">
+            <label class="switch"><input type="checkbox" id="skeleton" checked><i></i>Skelett</label>
+            <label class="switch"><input type="checkbox" id="heat"><i></i>Gewichte</label>
+          </div>
+          <div id="legend" hidden><span>0</span><i></i><span>1</span></div>
+          <div class="bone-pick"><span class="select"><select aria-label="Knochen" id="bone"></select><svg><use href="#i-down"/></svg></span>
+            <button id="bone-reset" aria-label="Gewählten Knochen zurücksetzen" title="Diesen Knochen zurücksetzen"><svg><use href="#i-reset"/></svg></button></div>
+          <div id="axes"></div>
+          <p id="rig-note"></p>
+        </section>
+      </div>
+      <footer>
+        <label class="switch"><input type="checkbox" id="ink" checked><i></i>Konturen</label>
+        <span id="joint-total"></span>
+        <button type="button" id="motion-toggle" aria-keyshortcuts="P" title="Bewegung pausieren (P)" aria-label="Bewegung pausieren"><svg aria-hidden="true"><use href="#i-pause"/></svg></button>
+      </footer>
+    </aside>
+  </main>
+  <script src="/studio.js"></script>
+</body>
+</html>
