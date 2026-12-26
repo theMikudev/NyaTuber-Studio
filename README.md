@@ -10,6 +10,16 @@ Die native Oberfläche nutzt [Rune von Anomaly](https://github.com/anomalyco/run
 
 Vorausgesetzt werden Windows 10 oder 11 x64, ein WebGL-2-fähiger Grafiktreiber und die [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Auf Windows 11 gehört sie zum System. Rune verwendet DirectX 12. Wenn die native Grafikoberfläche beim Start nicht verfügbar ist, lädt die Anwendung eine kompatible Ansicht in WebView2. Der Loader und die C-Laufzeit sind statisch eingebunden. Für die EXE brauchst du weder Node noch Rust. WebView2 legt Profildaten im temporären Windows-Verzeichnis unter `NyaTuberStudio` ab. Der Programmordner bleibt frei von Begleitdateien.
 
+## Bewegungstest
+
+**Bewegungstest** oben in der Leiste oder die Taste **L** startet vier Sprünge mit je einer Vierteldrehung. In schmalen Fenstern heißt die Schaltfläche **Test**. Nach sechs Sekunden beginnt die Drehung von vorn. Die Kamera lässt sich dabei frei bewegen. **P** hält die Figur für eine genaue Prüfung an und setzt den Test fort. Mit **L** beendest du ihn. Die gewählte Pose und die manuellen Regler bleiben erhalten.
+
+Die Knie federn bei der Landung ab. Der Abstand der Stiefel zum Boden wird für jedes Bein separat berechnet. Der Rock schwingt mit und die Bewegungsimpulse erreichen Haarsträhnen, Ohren, Schweif und Körper zeitversetzt. Unter **Körper und Bewegung im Detail** kannst du die Stärke der einzelnen Bereiche während des Tests anpassen. Bei starker manueller Beugung des Handgelenks weicht der zugehörige Ärmel leicht mit.
+
+## Darstellung
+
+Ab Version 0.3.0 kann eine Figur eine zweite, leichtere Dreiecksliste für die bewegte Ganzkörperansicht enthalten. Sie nutzt dieselben Vertexfarben, Gelenke und Formschlüssel. Bei 165 % Zoom und darüber, im Stand, bei eingeblendeten Gelenken oder Gewichten und beim PNG-Export wird das vollständige Netz verwendet. Ältere Dateien lassen sich weiter öffnen. Wenn die Bildrate längere Zeit niedrig bleibt, reduziert das Studio die interne Auflösung während der Bewegung und erhöht sie wieder, sobald die Darstellung flüssig läuft.
+
 ## Kamera
 
 **Kamera** öffnet die Vorschau. **Kamera starten** fordert die Freigabe an. Wähle im Menü eine andere Kamera, falls mehrere Geräte vorhanden sind. Manche Treiber liefern die Gerätenamen erst nach der Freigabe. **Kamera stoppen**, Schließen der Vorschau, **Esc** oder der Wechsel in die reine Modellansicht beendet die Übertragung.
@@ -39,6 +49,7 @@ npx playwright install chromium
 npm test
 npm test -- "C:\Modelle\AOI.nyatube"
 npm test -- "C:\Modelle\AOI.nyatube" --native
+node tests/loop.cjs "C:\Modelle\AOI.nyatube"
 node tests/camera.cjs
 cargo run --features preview -- --snap studio.png --scene studio --scale 1
 ```

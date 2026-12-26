@@ -1,6 +1,6 @@
 //! Native Rune chrome. The stage is the only embedded child window.
 //! Assets are rasterised at build time, then cached once for the Rune runtime.
-use rune::{col, el, row, text, Color, Cursor, Cx, El, Pixels, TextStyle};
+use rune::{canvas, col, el, row, text, Color, Cursor, Cx, El, LineCap, Pixels, Shape, TextStyle};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -11,6 +11,7 @@ pub struct State {
     pub pose: String,
     pub mood: String,
     pub motion: String,
+    pub looping: bool,
     pub tab: String,
     pub live: bool,
     pub camera: bool,
@@ -32,6 +33,7 @@ impl Default for State {
             pose: "rest".into(),
             mood: "plain".into(),
             motion: "on".into(),
+            looping: false,
             tab: "body".into(),
             clean: false,
             advanced: false,
@@ -63,6 +65,7 @@ impl State {
         self.advanced = data["advanced"] == true;
         self.live = data["live"] == true;
         self.camera = data["camera"] == true;
+        self.looping = data["loop"] == true;
         if let Some(fields) = data["control"].as_object() {
             self.control = fields
                 .iter()
@@ -75,6 +78,25 @@ impl State {
 const INK: u32 = 0x19243c;
 const SEA: u32 = 0x007680;
 const ACCENT: u32 = 0x14bdc1;
+
+/// Single-key commands when a native control owns keyboard focus.
+#[cfg(any(windows, test))]
+pub fn shortcut(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "b" | "B" => "blink",
+        "f" | "F" => "fit",
+        "w" | "W" => "detail-wave",
+        "r" | "R" => "reset",
+        "p" | "P" => "motion-toggle",
+        "l" | "L" => "loop",
+        "h" | "H" => "screen",
+        "1" => "view:front",
+        "2" => "view:side",
+        "3" => "view:back",
+        "4" => "view:portrait",
+        _ => return None,
+    })
+}
 
 fn line(label: impl Into<String>, size: f32, weight: f32, color: u32) -> El {
     text(label.into())
@@ -113,7 +135,71 @@ fn button(action: &'static str, label: &str, primary: bool, active: bool, large:
         .child(line(label, if large { 16. } else { 14. }, 600., fg))
         .on_press(move |s: &mut State| s.command = Some(action.to_owned()))
 }
-fn header(s: &State) -> El {
+
+fn loop_button(active: bool, compact: bool) -> El {
+    let fg = if active { 0xffffff } else { SEA };
+    let label = if active {
+        "Bewegungstest stoppen"
+    } else {
+        "Bewegungstest starten"
+    };
+    let arrows = Shape::new()
+        .view_box(24., 24.)
+        .stroke_svg(
+            "M3 11V9a4 4 0 0 1 4-4H20M17 2l3 3-3 3
+             M21 13v2a4 4 0 0 1-4 4H4M7 22l-3-3 3-3",
+            1.8,
+            LineCap::Round,
+            Color::srgb(fg),
+        )
+        .fill_svg(
+            if active {
+                "M9.5 9.5h5v5h-5Z"
+            } else {
+                "M10 8.5l5.5 3.5-5.5 3.5Z"
+            },
+            Color::srgb(fg),
+        );
+    let button = row()
+        .key("action-loop")
+        .role("button")
+        .label(label)
+        .a11y_selected(active)
+        .shortcut_hint("L")
+        .help(format!("{label} · L"))
+        .focusable(true)
+        .focus_ring(2., 2., Color::srgb(SEA))
+        .cursor(Cursor::Pointer)
+        .h(38.)
+        .px(if compact { 10. } else { 12. })
+        .gap(7.)
+        .center()
+        .radius(10.)
+        .fill(Color::srgb(if active { SEA } else { 0xe7f8f8 }))
+        .hover_fill(Color::srgb(if active { 0x005e69 } else { 0xcff3f3 }))
+        .press_offset(0., 1.)
+        .child(canvas(arrows).size(19., 19.).a11y_hidden())
+        .child(line(
+            if compact { "Test" } else { "Bewegungstest" },
+            14.,
+            600.,
+            fg,
+        ))
+        .on_press(|s: &mut State| s.command = Some("loop".into()));
+    if compact {
+        return button;
+    }
+    let keycap = el()
+        .size(18., 19.)
+        .radius(4.)
+        .border(1., Color::srgb(if active { 0x68b4b8 } else { 0x9bd9dc }))
+        .center()
+        .child(line("L", 11., 600., fg))
+        .a11y_hidden();
+    button.child(keycap)
+}
+
+fn header(s: &State, width: f32) -> El {
     let left = row()
         .center_y()
         .gap(10.)
@@ -152,6 +238,7 @@ fn header(s: &State) -> El {
                     .truncate(),
             )
             .child(button("open", "Öffnen", false, false, false))
+            .child(loop_button(s.looping, width < 1024.))
             .child(button(
                 "camera",
                 if s.live { "Kamera · Live" } else { "Kamera" },
@@ -200,7 +287,7 @@ fn welcome(s: &State) -> El {
         .child(el().h(16.))
 }
 
-pub fn view(s: &State, _: &mut Cx<State>) -> El {
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let root = col()
         .key("studio")
         .w_full()
@@ -209,7 +296,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
     if s.clean {
         return root;
     }
-    let root = root.child(header(s));
+    let root = root.child(header(s, cx.window_size().0));
     if s.model.is_empty() {
         return root.child(welcome(s));
     }
@@ -271,6 +358,77 @@ pub fn preview() {
 mod tests {
     use super::*;
     use rune::{Env, Runtime};
+
+    #[test]
+    fn movement_test_is_independent_of_motion_and_camera() {
+        assert_eq!(shortcut("l"), Some("loop"));
+        assert_eq!(shortcut("L"), Some("loop"));
+        assert_eq!(shortcut("p"), Some("motion-toggle"));
+        assert_eq!(shortcut("loop"), None);
+        let mut state = State::default();
+        assert!(!state.looping);
+        for motion in ["on", "pause", "off"] {
+            for enabled in [true, false] {
+                state.sync(&serde_json::json!({
+                    "motion": motion, "loop": enabled, "camera": true, "live": true
+                }));
+                assert_eq!(state.looping, enabled);
+                assert_eq!(state.motion, motion);
+                assert!(state.camera && state.live);
+            }
+        }
+        state.sync(&serde_json::json!({"loop": "true"}));
+        assert!(!state.looping);
+    }
+
+    #[test]
+    fn loop_toolbar_fits_with_live_camera_and_long_name() {
+        for width in [896., 1023., 1024., 1220.] {
+            let mut s = State {
+                model: "Langes Modell mit sehr vielen Buchstaben ".repeat(3),
+                ..State::default()
+            };
+            s.sync(&serde_json::json!({"loop": true, "camera": true, "live": true}));
+            let mut ui = Runtime::new(
+                s,
+                view,
+                (width, 590.),
+                Env {
+                    system_dark: false,
+                    scale: 1.25,
+                },
+            );
+            ui.frame(0.);
+            let mut last = 0.;
+            for key in [
+                "action-open",
+                "action-loop",
+                "action-camera",
+                "action-reset",
+                "action-save",
+            ] {
+                let ([x, y, w, h], _) = ui.presented(key).unwrap();
+                assert!(
+                    x >= last && y > 0. && w >= 38. && x + w <= width && y + h < 64.,
+                    "{key} did not fit at {width} pt: {x} {y} {w} {h}"
+                );
+                if key == "action-loop" {
+                    assert_eq!(w < 100., width < 1024.);
+                }
+                last = x + w;
+            }
+            let (x, y) = ui.find("action-loop").unwrap();
+            ui.pointer_down(x, y);
+            ui.pointer_up(x, y);
+            ui.frame(1. / 60.);
+            assert_eq!(ui.state.command.take().as_deref(), shortcut("L"));
+            // The renderer owns the actual playback state until it replies.
+            assert!(ui.state.looping);
+            ui.state.sync(&serde_json::json!({"loop": false}));
+            assert!(!ui.state.looping);
+        }
+    }
+
     #[test]
     fn native_controls_respond_at_window_sizes() {
         for (width, height) in [(896., 590.), (1220., 830.), (1600., 1000.)] {
@@ -302,6 +460,7 @@ mod tests {
                 };
                 click("action-open", "open");
                 if loaded {
+                    click("action-loop", "loop");
                     click("action-camera", "camera");
                     click("action-save", "save");
                     click("pose:wave", "pose:wave");
@@ -309,6 +468,8 @@ mod tests {
                     click("details", "details");
                     let (r, _) = ui.presented("viewport").unwrap();
                     assert_eq!(r, [0., 64., width - 328., height - 64.]);
+                } else {
+                    assert!(ui.find("action-loop").is_none());
                 }
             }
         }

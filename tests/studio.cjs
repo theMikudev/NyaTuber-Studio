@@ -66,6 +66,29 @@ if(fs.existsSync('/usr/bin/chromium'))options.executablePath='/usr/bin/chromium'
         await drive('motion:pause');
       }else await page.evaluate(()=>document.querySelector('[data-motion="pause"]').click());
       await shot('model');
+      // Both the native bridge and the fallback control start the same
+      // independent loop. Pause leaves its pose frozen until it is stopped.
+      if(native)await drive('loop');else await click('#loop');
+      const loop=()=>page.getAttribute('#loop','aria-pressed');
+      assert.equal(await loop(),'true');
+      await page.waitForFunction(()=>document.querySelector('[data-motion="on"]').getAttribute('aria-pressed')==='true');
+      if(native)assert.equal(await page.evaluate(()=>window.nativeState.loop),true);
+      if(native)await drive('motion:pause');else await click('[data-motion="pause"]');
+      assert.equal(await loop(),'true');
+      if(native)await drive('pose:stage');else await click('[data-pose="stage"]');
+      assert.equal(await loop(),'true');
+      await page.evaluate(()=>{
+        for(let i=0;i<8;i++)document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
+      });
+      await shot('low-angle');
+      await page.keyboard.press('l');
+      assert.equal(await loop(),'false');
+      await page.keyboard.press('1');
+      await page.keyboard.press('l');
+      assert.equal(await loop(),'true');
+      if(native)await drive('reset');else await click('#reset');
+      assert.equal(await loop(),'false');
+      if(native)await drive('motion:pause');else await click('[data-motion="pause"]');
       if(native)await drive('pose:wave');else await click('[data-pose="wave"]');
       await page.waitForFunction(()=>document.querySelector('[data-pose="wave"]').getAttribute('aria-pressed')==='true');
       await shot('wave');

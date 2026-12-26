@@ -34,12 +34,16 @@ pub fn load(path: &Path) -> Result<Model, String> {
     {
         return Err("Bitte eine .nyatube-Datei auswählen.".into());
     }
-    let bytes = read_limited(path, format::MAX_FILE_BYTES)?;
+    let mut bytes = read_limited(path, format::MAX_FILE_BYTES)?;
     let avatar = format::decode(&bytes)?;
-    Ok(Model {
-        name: avatar.name,
-        glb: avatar.glb.to_owned(),
-    })
+    let name = avatar.name;
+    // The verified GLB is the final slice of a NyaTube v1 file. Reuse its
+    // allocation to avoid retaining two copies during a model switch.
+    let length = avatar.glb.len();
+    let offset = bytes.len() - length;
+    bytes.copy_within(offset.., 0);
+    bytes.truncate(length);
+    Ok(Model { name, glb: bytes })
 }
 
 pub fn pack(path: &Path, output: &Path, name: &str) -> Result<(), String> {

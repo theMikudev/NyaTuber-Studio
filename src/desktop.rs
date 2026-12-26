@@ -1,6 +1,9 @@
 //! Native frame, file dialogs, and an in-process, origin-isolated resource handler.
 //! The renderer never receives a filesystem path or a general read/write channel.
-use crate::{host::Host, ui::State};
+use crate::{
+    host::Host,
+    ui::{shortcut, State},
+};
 use nyatuber_studio::{load, Model};
 use rfd::FileDialog;
 use std::time::{Duration, Instant};
@@ -273,27 +276,21 @@ pub fn run(initial: Option<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
                     }
                     WindowEvent::ModifiersChanged(m) => ctrl = m.control_key(),
                     WindowEvent::Focused(false) => ctrl = false,
-                    WindowEvent::KeyboardInput { event, .. }
-                        if event.state == ElementState::Pressed && !event.repeat && native =>
-                    {
+                    WindowEvent::KeyboardInput {
+                        event,
+                        is_synthetic: false,
+                        ..
+                    } if event.state == ElementState::Pressed && !event.repeat && native => {
                         match event.logical_key {
                             Key::Character("o" | "O") if ctrl => {
                                 let _ = proxy.send_event(Action::Open(None));
                             }
                             Key::Escape => app.drive("escape"),
-                            Key::Character(key) if !ctrl => match key.to_lowercase().as_str() {
-                                "b" => app.drive("blink"),
-                                "f" => app.drive("fit"),
-                                "w" => app.drive("detail-wave"),
-                                "r" => app.drive("reset"),
-                                "p" => app.drive("motion-toggle"),
-                                "h" => app.drive("screen"),
-                                "1" => app.drive("view:front"),
-                                "2" => app.drive("view:side"),
-                                "3" => app.drive("view:back"),
-                                "4" => app.drive("view:portrait"),
-                                _ => (),
-                            },
+                            Key::Character(key) if !ctrl && model.borrow().is_some() => {
+                                if let Some(command) = shortcut(key) {
+                                    app.drive(command)
+                                }
+                            }
                             _ => (),
                         }
                     }
@@ -358,6 +355,7 @@ pub fn run(initial: Option<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
                             let state = host.state_mut();
                             state.model = next.name.clone();
                             state.clean = false;
+                            state.looping = false;
                             state.status = "Modell wird geladen …".into();
                         }
                         *model.borrow_mut() = Some(next);

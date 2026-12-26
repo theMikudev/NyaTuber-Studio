@@ -1,3 +1,4 @@
+import {prepareLoop} from './loop.js';
 import * as T from 'three';
 import eyeMotion from './eye-motion.json';
 import eyeDirections from './eye-directions.json';
@@ -36,9 +37,10 @@ export function getPreset(key,fields,table,extra={}) {
 }
 
 const R=Math.PI/180;
+const tiltEuler=new T.Euler(0,0,0,'ZYX'),tiltRotation=new T.Quaternion();
 function tilt(joint,x,y,z) {
   if(!(x||y||z)) return;
-  joint.quaternion.multiply(new T.Quaternion().setFromEuler(new T.Euler(x*R,y*R,z*R,'ZYX')));
+  joint.quaternion.multiply(tiltRotation.setFromEuler(tiltEuler.set(x*R,y*R,z*R)));
 }
 function aim(joint,x,y,z,roll=0) {
   const axis=new T.Vector3(x,y,z).normalize();
@@ -52,6 +54,8 @@ function aim(joint,x,y,z,roll=0) {
 export function applyPose(model,{pose,body,face,axes,lids,mouth,motion}) {
   const b=name=>model.byName.get(name);
   for(const bone of model.bones) bone.quaternion.copy(bone.userData.rest);
+  model.jump??=prepareLoop(b);
+  model.jump.reset();
   tilt(b('head'),0,body.yaw,pose==='wave'?-2.8:0);
   if(pose==='wave') {
     // All vectors are expressed in the model's Y-up coordinate system.
@@ -82,6 +86,14 @@ export function applyPose(model,{pose,body,face,axes,lids,mouth,motion}) {
   }
   for(const [i,w] of [2,3.8,4,3.5,2,.75].entries())
     tilt(b('plume.'+String(i+4).padStart(2,'0')),w*body.tail*.01,0,0);
+  const step=motion?.step;
+  if(step)model.jump.apply(step,tilt);
+  // Let the bell follow a deeply flexed wrist, keeping the fingertips clear
+  // of the rear lining. Both sleeves use the same local X convention.
+  for(const side of ['.L','.R']){
+    const wrist=axes.get('hand'+side)?.[0]??0,cuff=b('cuff'+side);
+    if(cuff&&wrist>22)tilt(cuff,Math.min(9.2,.4*(wrist-22)),0,0);
+  }
   for(const [name,xyz] of axes) tilt(b(name),...xyz);
   if(motion)for(const [name,xyz] of motion.offsets)tilt(b(name),...xyz);
   model.blend({
@@ -89,7 +101,7 @@ export function applyPose(model,{pose,body,face,axes,lids,mouth,motion}) {
     ...mouth.weights,
     ...motion?.weights,
     BrowUp:Math.max(face.brows/100,0), BrowAngry:Math.max(-face.brows/100,0), BrowRelax:face.relax/100,
-    Bell:pose==='stage'?.8:0
+    Bell:Math.max(pose==='stage'?.8:0,step?.flare||0)
   });
 }
 
@@ -130,6 +142,7 @@ export class Guides {
     this.enabled=false;
   }
   render(camera,width,height,selected) {
+    if(selected===null&&!this.enabled)return;
     const ctx=this.ctx;
     ctx.setTransform(ctx.canvas.width/width,0,0,ctx.canvas.height/height,0,0);
     ctx.clearRect(0,0,width,height);

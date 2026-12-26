@@ -347,3 +347,11 @@ body.rune.more #cam-panel { left:70px; right:auto }
 #credits pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; line-height:1.55 }
 #credits form { float:right; position:sticky; top:0 }
 #close-credits { margin:0 }
+
+#mast #loop[aria-pressed=true] { background:#007986; color:white }
+@media(max-width:955px) { #mast #loop span, #mast #camera span { display:none } }
+@media(max-width:780px) {
+  #mast .head-actions span,#mast .brand-title { display:none }
+  #mast .head-actions button { padding:0 8px }
+}
+@media(max-width:475px) { #mast .brand>b { display:none } #mast {gap:4px} }

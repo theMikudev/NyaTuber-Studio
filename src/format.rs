@@ -266,6 +266,13 @@ impl Accessor<'_> {
     fn packed_rgba(&self) -> bool {
         self.kind == "VEC4" && self.component == U16 && self.normalized
     }
+    fn triangle_indices(&self, vertex_count: usize) -> bool {
+        self.kind == "SCALAR"
+            && !self.normalized
+            && matches!(self.component, U8 | U16 | U32)
+            && self.count.is_multiple_of(3)
+            && self.unsigned().all(|i| i < vertex_count)
+    }
     fn unsigned(&self) -> impl Iterator<Item = usize> + '_ {
         let size = match self.component {
             U8 => 1,
@@ -592,13 +599,6 @@ fn validate_meshes(
             {
                 return Err("Erwartet werden vier Gelenkindizes und vier normierte 16-Bit-Gewichte pro Vertex.".into());
             }
-            if idx.kind != "SCALAR"
-                || idx.normalized
-                || !matches!(idx.component, U8 | U16 | U32)
-                || idx.count % 3 != 0
-            {
-                return Err("Die Dreiecksindizes sind ungültig.".into());
-            }
             let n = pos.count;
             vertices += n;
             indices += idx.count;
@@ -624,11 +624,19 @@ fn validate_meshes(
                     return Err(format!("Ungültiges Vertexattribut „{key}“."));
                 }
             }
-            if idx.unsigned().any(|i| i >= n) || joints.unsigned().any(|i| i >= joint_count) {
-                return Err(
-                    "Ein Dreiecks- oder Gelenkindex liegt außerhalb des zulässigen Bereichs."
-                        .into(),
-                );
+            if !idx.triangle_indices(n) {
+                return Err("Die Dreiecksindizes des vollständigen Netzes sind ungültig.".into());
+            }
+            if let Some(reference) = primitive["extras"].get("previewIndices") {
+                let preview = acc(all, reference, "previewIndices")?;
+                // Check the count before scanning, bounding the work for both
+                // levels by twice the full-resolution index budget.
+                if preview.count > idx.count || !preview.triangle_indices(n) {
+                    return Err("Die Dreiecksindizes der Vorschau (previewIndices) sind ungültig oder zahlreicher als im vollständigen Netz.".into());
+                }
+            }
+            if joints.unsigned().any(|i| i >= joint_count) {
+                return Err("Ein Gelenkindex liegt außerhalb des zulässigen Bereichs.".into());
             }
             if weights.rows().any(|r| {
                 r.as_chunks::<2>()
@@ -928,6 +936,84 @@ mod tests {
             });
             assert!(encode("Test", &glb).is_err(), "Pufferbereich {view}");
         }
+    }
+
+    // A second index stream sharing the original triangle's attributes.
+    fn preview(doc: &mut Value, bin: &mut Vec<u8>, component: usize, indices: &[u32]) {
+        let size = match component {
+            U8 => 1,
+            U16 => 2,
+            U32 => 4,
+            _ => unreachable!(),
+        };
+        bin.resize(bin.len().next_multiple_of(4), 0);
+        let start = bin.len();
+        for i in indices {
+            bin.extend_from_slice(&i.to_le_bytes()[..size]);
+        }
+        doc["buffers"][0]["byteLength"] = json!(bin.len());
+        doc["bufferViews"].as_array_mut().unwrap().push(json!({
+            "buffer":0, "byteOffset":start, "byteLength":bin.len() - start
+        }));
+        doc["accessors"].as_array_mut().unwrap().push(json!({
+            "bufferView":7, "type":"SCALAR", "componentType":component, "count":indices.len()
+        }));
+        doc["meshes"][0]["primitives"][0]["extras"] = json!({"previewIndices":7});
+    }
+
+    #[test]
+    fn preview_indices_are_optional_and_preserved() {
+        for component in [U8, U16, U32] {
+            let glb = sample(|doc, bin| preview(doc, bin, component, &[2, 0, 1]));
+            let data = encode("Test", &glb).unwrap();
+            assert_eq!(decode(&data).unwrap().glb, glb);
+        }
+        let reduced = sample(|doc, bin| {
+            preview(doc, bin, U16, &[0, 1, 2, 2, 1, 0]);
+            let primitive = &mut doc["meshes"][0]["primitives"][0];
+            primitive["indices"] = json!(7);
+            primitive["extras"]["previewIndices"] = json!(6);
+        });
+        assert!(encode("Test", &reduced).is_ok());
+    }
+
+    #[test]
+    fn rejects_invalid_preview_indices_and_missing_full_mesh() {
+        for reference in [Value::Null, json!("6"), json!(-1), json!(99), json!(4)] {
+            let glb = sample(|doc, _| {
+                doc["meshes"][0]["primitives"][0]["extras"] = json!({"previewIndices": reference});
+            });
+            assert!(encode("Test", &glb).unwrap_err().contains("previewIndices"));
+        }
+        for (component, invalid) in [(U8, 3), (U16, 256), (U32, 65536)] {
+            let glb = sample(|doc, bin| preview(doc, bin, component, &[0, 1, invalid]));
+            assert!(encode("Test", &glb).unwrap_err().contains("previewIndices"));
+        }
+        for (key, value) in [
+            ("count", json!(2)),
+            ("count", json!(6)),
+            ("componentType", json!(F32)),
+            ("normalized", json!(true)),
+        ] {
+            let glb = sample(|doc, bin| {
+                // Room for six U16 or three F32 values, all in bounds.
+                preview(doc, bin, U16, &[0, 1, 2, 2, 1, 0]);
+                doc["accessors"][7]["count"] = json!(3);
+                doc["accessors"][7][key] = value;
+            });
+            assert!(
+                encode("Test", &glb).unwrap_err().contains("previewIndices"),
+                "{key}"
+            );
+        }
+        let missing = sample(|doc, bin| {
+            preview(doc, bin, U8, &[0, 1, 2]);
+            doc["meshes"][0]["primitives"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove("indices");
+        });
+        assert!(encode("Test", &missing).is_err());
     }
 
     #[test]

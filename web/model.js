@@ -54,14 +54,18 @@ function skeleton(scene,{doc,data}) {
 
 function batch({doc,data}) {
   const all=[];
-  let count=0,tri=0,edge=0;
+  let count=0,tri=0,edge=0,small=0,rim=0;
   for (const node of doc.nodes) {
     if(node.mesh==null) continue;
     const mesh=doc.meshes[node.mesh], ink=node.extras?.inkWidth||0;
     for(const primitive of mesh.primitives) {
       const n=doc.accessors[primitive.attributes.POSITION].count;
       const length=doc.accessors[primitive.indices].count;
-      all.push({primitive,ink,n,start:count,names:mesh.extras?.targetNames,owner:mesh.name});
+      const preview=primitive.extras?.previewIndices??primitive.indices;
+      const reduced=doc.accessors[preview].count;
+      small+=reduced;
+      if(ink)rim+=reduced;
+      all.push({primitive,preview,ink,n,start:count,names:mesh.extras?.targetNames,owner:mesh.name});
       count+=n;
       tri+=length;
       if(ink)edge+=length;
@@ -81,9 +85,12 @@ function batch({doc,data}) {
   const weight=add('skinWeight',Uint16Array,4,true);
   const width=add('inkWidth',Float32Array,1);
   const indices=new Uint32Array(tri), edges=new Uint32Array(edge);
+  const quick=small<tri?new Uint32Array(small):null;
+  const border=quick?new Uint32Array(rim):null;
+  let qi=0,bi=0;
   const morphs=[];
   let index=0, line=0;
-  for(const {primitive:p,n,ink,start,names,owner} of all){
+  for(const {primitive:p,preview,n,ink,start,names,owner} of all){
     const attrs=p.attributes;
     pos.array.set(data(attrs.POSITION),3*start);
     norm.array.set(data(attrs.NORMAL),3*start);
@@ -98,12 +105,18 @@ function batch({doc,data}) {
       line+=I.length;
     }
     index+=I.length;
+    if(quick){
+      const ids=data(preview);
+      for(let i=0;i<ids.length;i++)quick[qi+i]=start+ids[i];
+      if(ink){border.set(quick.subarray(qi,qi+ids.length),bi);bi+=ids.length}
+      qi+=ids.length;
+    }
     if (p.targets?.length) {
       // Only keep the small parts that morph. The original GLB buffer can
       // then be released as soon as the geometry has been constructed.
       const offset=3*start, end=3*(start+n);
       morphs.push({
-        offset, pos:pos.array.slice(offset,end), norm:norm.array.slice(offset,end),
+        offset, pos:pos.array.slice(offset,end), norm:p.targets.some(m=>m.NORMAL!=null)?norm.array.slice(offset,end):null,
         targets:p.targets.flatMap((m,i)=>{
           const name=names[i],expected=eyeOwner.get(name);
           if((expected||owner.startsWith('Iris | '))&&owner!==expected)return [];
@@ -117,6 +130,14 @@ function batch({doc,data}) {
   // During a front-facing expression the only changing triangles are in a small
   // patch of the face. Keep all layers that could cover that patch in each
   // preset. These two light index lists reuse the same skinned attributes.
+  function indexed(source,ids){
+    if(!ids)return source;
+    const lod=new T.BufferGeometry();
+    for(const [key,a] of Object.entries(source.attributes))lod.setAttribute(key,a);
+    lod.setIndex(new T.BufferAttribute(ids,1));
+    return lod;
+  }
+  const previewBase=indexed(geo,quick),previewEdge=indexed(hull,border);
   function portrait(source) {
     const crop=new T.BufferGeometry();
     for(const [key,a] of Object.entries(source.attributes))crop.setAttribute(key,a);
@@ -134,13 +155,13 @@ function batch({doc,data}) {
   }
   const portraitBase=portrait(geo),portraitEdge=portrait(hull);
   function blend(values) {
-    let changed=false;
+    let changed=false,normals=false;
     for(const m of morphs) {
       if(!m.targets.some(t=>t.last!==(values[t.name]||0))) continue;
       changed=true;
       const offset=m.offset;
       pos.array.set(m.pos,offset);
-      norm.array.set(m.norm,offset);
+      if(m.norm){norm.array.set(m.norm,offset);normals=true}
       for(const t of m.targets) {
         const w=t.last=values[t.name]||0;
         if(!w) continue;
@@ -150,11 +171,12 @@ function batch({doc,data}) {
       // Three merges overlapping ranges, so multiple slider inputs before a
       // frame never invalidate a still-pending buffer update.
       pos.addUpdateRange(offset,m.pos.length);
-      norm.addUpdateRange(offset,m.norm.length);
+      if(m.norm)norm.addUpdateRange(offset,m.norm.length);
     }
-    if(changed)pos.needsUpdate=norm.needsUpdate=true;
+    if(changed)pos.needsUpdate=true;
+    if(normals)norm.needsUpdate=true;
   }
-  return {geo,hull,portraitBase,portraitEdge,blend};
+  return {geo,hull,portraitBase,portraitEdge,previewBase,previewEdge,blend};
 }
 
 const vertexShader=`
@@ -167,18 +189,27 @@ const vertexShader=`
     varying float influence;
   #endif
   void main() {
-    #include <skinbase_vertex>
-    mat4 skin=boneMatX*skinWeight.x+boneMatY*skinWeight.y+boneMatZ*skinWeight.z+boneMatW*skinWeight.w;
+    // Fetch only nonzero influences. Most vertices use one or two joints.
+    mat4 skin=getBoneMatrix(skinIndex.x)*skinWeight.x;
+    if(skinWeight.y>0.)skin+=getBoneMatrix(skinIndex.y)*skinWeight.y;
+    if(skinWeight.z>0.)skin+=getBoneMatrix(skinIndex.z)*skinWeight.z;
+    if(skinWeight.w>0.)skin+=getBoneMatrix(skinIndex.w)*skinWeight.w;
     vec3 p=position;
     #ifdef DRAW_INK
       p+=normal*inkWidth;
     #else
-      float facing=abs((normalMatrix * mat3(skin) * normal).z);
+      float facing=abs(normalize(normalMatrix * mat3(skin) * normal).z);
       float rim=1.0-clamp(facing,0.0,1.0);
       pigment=paint.rgb+vec3(.018,.031,.04)*rim*rim*rim*smoothstep(.0001,.001,inkWidth);
       influence=dot(skinWeight,vec4(1.)-step(vec4(.5),abs(skinIndex-vec4(chosen))));
     #endif
-    gl_Position=projectionMatrix * modelViewMatrix * skin * vec4(p,1.);
+    vec4 view=modelViewMatrix*(skin*vec4(p,1.));
+    #ifdef DRAW_INK
+      // Set the hull just behind the paint so it cannot pepper shallow
+      // surfaces with black dots at grazing angles or when zoomed out.
+      view.z-=min(.00048,inkWidth*.50);
+    #endif
+    gl_Position=projectionMatrix*view;
   }`;
 const fragmentShader=`
   #ifndef DRAW_INK
@@ -203,7 +234,7 @@ const fragmentShader=`
 export function loadAOI(scene,bytes) {
   const source=readBinary(bytes);
   const {skin,bones,byName}=skeleton(scene,source);
-  const {geo,hull,portraitBase,portraitEdge,blend}=batch(source);
+  const {geo,hull,portraitBase,portraitEdge,previewBase,previewEdge,blend}=batch(source);
   const chosen={value:-1};
   const create=(g,ink)=>{
     const material=new T.ShaderMaterial({
@@ -238,5 +269,9 @@ export function loadAOI(scene,bytes) {
       outline.geometry=hull;
     }
   }
-  return {bones,byName,blend,chosen,figure,outline,renderFace};
+  function detail(preview){
+    figure.geometry=preview?previewBase:geo;
+    outline.geometry=preview?previewEdge:hull;
+  }
+  return {bones,byName,blend,chosen,figure,outline,renderFace,detail};
 }

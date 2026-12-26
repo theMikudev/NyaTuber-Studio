@@ -1,3 +1,4 @@
+import {sampleLoop,impacts} from './loop.js';
 import sequence from './cat-motion.json';
 
 // The bone table uses local rotations in degrees. The signed soft-body
@@ -98,12 +99,22 @@ export class CatMotion {
     this.rewind();
   }
   rewind(){
+    this.loop=false;
+    this.loopTime=0;
+    this.step=null;
     this.clock=0;
     this.last=null;
     this.kicks=Object.fromEntries(names.map(k=>[k,[]]));
     this.evaluate();
   }
-  get active(){return this.mode==='on'&&names.some(k=>this.levels[k]>0)}
+  get active(){return this.mode==='on'&&(this.loop||names.some(k=>this.levels[k]>0))}
+  toggleLoop(){
+    this.loop=!this.loop;
+    if(this.loop)this.mode='on';
+    this.last=null;
+    this.loopTime=0;
+    this.evaluate();
+  }
   get blinkAge(){
     if(this.mode==='off'||!this.levels.Haltung)return null;
     const time=this.clock%(frames/fps);
@@ -122,31 +133,31 @@ export class CatMotion {
     if(!this.levels[group])this.kicks[group]=[];
     this.evaluate();
   }
-  kick(group,x,y){
+  kick(group,x,y,age=0){
     if(!this.active||!this.levels[group]||!(x||y))return;
     const pulses=this.kicks[group];
     // Integrate pointer events in one time bin, independent of input rate.
     let kick=pulses.at(-1);
-    if(!kick||this.clock-kick.at>=1/120){
-      kick={at:this.clock,x:0,y:0};
+    if(!kick||age||this.clock-kick.at>=1/120){
+      kick={at:this.clock-age,x:0,y:0};
       pulses.push(kick);
     }
     kick.x=clamp(kick.x+x,2.4);
     kick.y=clamp(kick.y+y,2.4);
   }
-  gesture(x,y){
-    this.kick('Haare',x,.86*y);
-    this.kick('Schweif',-.68*x,.76*y);
-    this.kick('Ohren',-.81*x,.9*y);
-    this.kick('Krawatte',.9*x,.85*y);
-    this.transfer(x*.45,y*.38);
+  gesture(x,y,age=0){
+    this.kick('Haare',x,.86*y,age);
+    this.kick('Schweif',-.68*x,.76*y,age);
+    this.kick('Ohren',-.81*x,.9*y,age);
+    this.kick('Krawatte',.9*x,.85*y,age);
+    this.transfer(x*.45,y*.38,age);
   }
-  transfer(x,y){
+  transfer(x,y,age=0){
     // A weight transfer has opposite support directions at the thighs.
     // The upper layers follow the common vertical acceleration only.
-    this.kick('Brust',0,y+.15*x);
-    this.kick('Bauch',0,y+.19*x);
-    this.kick('Oberschenkel',x,y);
+    this.kick('Brust',0,y+.15*x,age);
+    this.kick('Bauch',0,y+.19*x,age);
+    this.kick('Oberschenkel',x,y,age);
   }
   control(key,delta){
     if(key==='yaw')this.gesture(-delta*.084,delta*.018);
@@ -164,12 +175,18 @@ export class CatMotion {
     if(!this.active){this.last=null;return}
     const dt=this.last==null?0:Math.max(0,(now-this.last)*.001);
     this.last=now;this.clock+=dt;
+    if(this.loop){
+      const before=this.loopTime;
+      this.loopTime+=dt;
+      impacts(before,this.loopTime,(x,y,age)=>this.gesture(x,y,age));
+    }
     for(const pulses of Object.values(this.kicks)){
       while(pulses.length&&this.clock-pulses[0].at>2.65)pulses.shift();
     }
     this.evaluate();
   }
   evaluate(){
+    this.step=this.loop?sampleLoop(this.loopTime):null;
     const frame=(this.clock*fps)%frames;
     for(const tr of tracks){
       const r=this.offsets.get(tr.name),gain=this.levels[tr.group];

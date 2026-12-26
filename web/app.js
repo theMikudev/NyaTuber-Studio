@@ -92,12 +92,31 @@ function main(bytes,native=false){
     const rig=state.tab==='rig'&&!state.clean;
     model.chosen.value=(rig&&$('heat').checked)?model.bones.indexOf(model.byName.get(state.bone)):-1;
     model.outline.visible=$('ink').checked;
+    nav.jumping=motion.loop;
     nav.project();
     return rig&&$('skeleton').checked;
   }
   let previousView='';
+  // Step down supersampling on sustained GPU pressure. A long streak of
+  // smooth frames is required to restore it, so short stalls don't flicker.
+  let economical=false,pressure=0,stable=0;
+  function quality(live,elapsed){
+    if(!live||elapsed<=0||document.hidden){pressure=stable=0;return}
+    pressure=elapsed>30?pressure+1:Math.max(0,pressure-2);
+    stable=elapsed<20?stable+1:0;
+    if(!economical&&pressure>=12) economical=true;
+    else if(economical&&stable>=180) economical=false;
+    else return;
+    pressure=stable=0;
+  }
+  const floorOrigin=new T.Vector3(0,.015,.017),projected=new T.Vector3();
+  const busy=(id,value)=>{
+    const el=$(id),next=String(value);
+    if(el.getAttribute('aria-busy')!==next)el.setAttribute('aria-busy',next);
+  };
   function draw(time){
     if(nav.spin)nav.angle=(nav.angle+Math.min((time-previous)*.001,.115)*.61)%(2*Math.PI);
+    const elapsed=time-previous;
     previous=time;
     const moving=motion.active&&!document.hidden;
     if(moving){motion.advance(time);state.changed=true}
@@ -110,26 +129,33 @@ function main(bytes,native=false){
       state.mouth.advance(time);
       state.changed=true;
     }
-    $('blink').setAttribute('aria-busy',String(state.lids.active&&!state.lids.solo&&!state.lids.wave));
-    $('detail-pulse').setAttribute('aria-busy',String(state.lids.solo));
-    $('detail-wave').setAttribute('aria-busy',String(state.lids.wave));
-    $('mood-label').setAttribute('aria-busy',String(state.mouth.active));
+    busy('blink',state.lids.active&&!state.lids.solo&&!state.lids.wave);
+    busy('detail-pulse',state.lids.solo);
+    busy('detail-wave',state.lids.wave);
+    busy('mood-label',state.mouth.active);
     const showRig=setup();
-    const signature=[...nav.camera.matrixWorld.elements,...nav.camera.projectionMatrix.elements,
+    const live=moving||nav.spin;
+    quality(live,elapsed);
+    const preview=(live||nav.pointers.size>0)&&nav.zoom<1.65&&!showRig&&model.chosen.value<0;
+    if(lowResolution!==(live&&economical))sizeCanvas(live&&economical);
+    model.detail(preview);
+    const signature=preview?'preview':[nav.angle,nav.elevation,nav.zoom,nav.center.x,nav.center.y,nav.center.z,
       model.chosen.value,model.outline.visible,canvas.width,canvas.height].join(',');
-    const patch=justFace&&signature===previousView&&(state.lids.active||state.mouth.active)&&
+    const patch=!preview&&!motion.loop&&justFace&&signature===previousView&&(state.lids.active||state.mouth.active)&&
       !state.axes.size&&nav.angle===0&&nav.elevation===0;
     if(patch) model.renderFace(renderer,nav.camera);
     else renderer.render(scene,nav.camera);
     previousView=signature;
-    overlay.hidden=!showRig;
+    if(overlay.hidden===showRig)overlay.hidden=!showRig;
     guides.render(nav.camera,nav.w,nav.h,showRig?state.bone:null);
     if(!state.clean) {
-      const o=new T.Vector3(0,.015,.017).project(nav.camera);
-      floor.hidden=nav.elevation<-.1;
+      const o=projected.copy(floorOrigin).project(nav.camera);
+      const air=motion.step?.height||0;
+      floor.style.opacity=String(1-3.7*air);
+      if(floor.hidden!==(nav.elevation<-.1))floor.hidden=nav.elevation<-.1;
       floor.style.left=(o.x+1)*nav.w/2+'px';
       floor.style.top=(1-o.y)*nav.h/2+'px';
-      floor.style.width=.635/nav.pixel+'px';
+      floor.style.width=(.635-.76*air)/nav.pixel+'px';
       floor.style.height=(.070+.29*Math.max(0,Math.sin(nav.elevation)))/nav.pixel+'px';
       const text=Math.round(nav.zoom*100)+' %';
       if($('zoom-value').textContent!==text)$('zoom-value').textContent=text;
@@ -139,15 +165,22 @@ function main(bytes,native=false){
     if(nav.spin||state.lids.active||state.mouth.active)queue();
     else if(moving)queue(true);
   }
-  function resize() {
-    nav.resize();
-    const scale=Math.min(2.15,Math.max(1.45,devicePixelRatio||1),Math.sqrt(4.5e6/(nav.w*nav.h)));
+  let lowResolution=false;
+  function sizeCanvas(low) {
+    lowResolution=low;
+    const dpr=devicePixelRatio||1;
+    const scale=low?Math.min(1.4,dpr,Math.sqrt(2.4e6/(nav.w*nav.h))):
+      Math.min(2.15,Math.max(1.45,dpr),Math.sqrt(4.5e6/(nav.w*nav.h)));
     const width=Math.round(nav.w*scale),height=Math.round(nav.h*scale);
     if(canvas.width!==width||canvas.height!==height) {
       previousView='';
       renderer.setSize(width,height,false);
       overlay.width=width;overlay.height=height;
     }
+  }
+  function resize(){
+    nav.resize();
+    sizeCanvas(lowResolution);
     queue();
   }
   function save() {
@@ -156,6 +189,7 @@ function main(bytes,native=false){
     $('save').disabled=true;
     try {
       setup();
+      model.detail(false);
       renderer.setSize(Math.round(nav.w*scale),Math.round(nav.h*scale),false);
       renderer.render(scene,nav.camera);
       canvas.toBlob(blob=>{
@@ -275,6 +309,8 @@ function main(bytes,native=false){
   }
   function showMotion(){
     press('motion',motion.mode);
+    $('loop').setAttribute('aria-pressed',String(motion.loop));
+    $('loop').title=motion.loop?'Bewegungstest beenden (L)':'Bewegungstest starten (L)';
     const running=motion.mode==='on';
     const label=running?'Bewegung pausieren':'Bewegung abspielen';
     $('motion-toggle').title=label+' (P)';
@@ -283,6 +319,14 @@ function main(bytes,native=false){
     dirty();
   }
   function changeMotion(mode){motion.modeTo(mode);showMotion()}
+  $('loop').onclick=()=>{
+    motion.toggleLoop();
+    if(motion.loop){
+      nav.setSpin(false);
+      if(nav.view==='portrait')nav.fit();
+    }
+    showMotion();
+  };
   bind('motion',changeMotion);
   $('motion-toggle').onclick=()=>changeMotion(motion.mode==='on'?'pause':'on');
   for(const [group,code] of Object.entries(motionGroups)){
@@ -452,7 +496,7 @@ function main(bytes,native=false){
     }
     if(key===' '&&e.target.matches('button'))return;
     const shortcuts={
-      b:()=>$('blink').click(),w:()=>previewEyes(true),p:()=>$('motion-toggle').click(),r:reset,h:()=>setClean(!state.clean),f:()=>nav.fit(),' ':()=>nav.setSpin(!nav.spin),
+      l:()=>{if(!e.repeat)$('loop').click()},b:()=>$('blink').click(),w:()=>previewEyes(true),p:()=>$('motion-toggle').click(),r:reset,h:()=>setClean(!state.clean),f:()=>nav.fit(),' ':()=>nav.setSpin(!nav.spin),
       1:()=>setView('front'),2:()=>setView('side'),3:()=>setView('back'),4:()=>setView('portrait'),
       '+':()=>nav.magnify(1.2),'=':()=>nav.magnify(1.2),'-':()=>nav.magnify(1/1.2),
       arrowleft:()=>nav.orbit(-.12,0),arrowright:()=>nav.orbit(.12,0),
@@ -483,7 +527,7 @@ function main(bytes,native=false){
       const control={};
       for(const [key] of [...bodyFields,...faceFields])control[key]=Math.round(state.body[key]??state.face[key]??0);
       const message=JSON.stringify({
-        pose:state.pose,mood:state.mood,motion:motion.mode,tab:state.tab,clean:state.clean,
+        pose:state.pose,mood:state.mood,motion:motion.mode,loop:motion.loop,tab:state.tab,clean:state.clean,
         camera:$('camera').getAttribute('aria-expanded')==='true',
         live:$('camera').dataset.capture==='live',advanced:extra(),control
       });
@@ -518,7 +562,7 @@ function main(bytes,native=false){
         toggle(false);$('camera').click();
       }else if(op==='reset'){
         toggle(false);reset();
-      }else if(['blink','save','clean','exitclean','detail-wave','motion-toggle','spin','bone-reset'].includes(op)){
+      }else if(['loop','blink','save','clean','exitclean','detail-wave','motion-toggle','spin','bone-reset'].includes(op)){
         $(op).click();
       }
       sync();

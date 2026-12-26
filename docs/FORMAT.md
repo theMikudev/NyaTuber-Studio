@@ -89,6 +89,18 @@ Das Profil verwendet indizierte Dreiecke. Jede Primitive benötigt gleich viele 
 | `TEXCOORD_0` (optional) | `VEC2` | `FLOAT` |
 | `TANGENT` (optional) | `VEC4` | `FLOAT` |
 
+Für die Vorschau kann eine Primitive unter `extras.previewIndices` auf einen zweiten Index-Accessor verweisen. Der Wert ist die Nummer des Accessors im GLB, beginnend bei 0. Das Beispiel verwendet Accessor 6 für das vollständige Netz und Accessor 7 für die Vorschau.
+
+```json
+{
+  "attributes": {"POSITION": 1, "NORMAL": 2, "COLOR_0": 3, "JOINTS_0": 4, "WEIGHTS_0": 5},
+  "indices": 6,
+  "extras": {"previewIndices": 7}
+}
+```
+
+Beide Indexlisten greifen auf dieselben Vertices, Farben, Gewichte und Formschlüssel der Primitive zu. Für die Vorschau gelten dieselben Datentypen wie für `indices`. Die Zahl der Einträge muss positiv, durch drei teilbar und höchstens so groß wie in der vollständigen Liste sein. Jeder Index muss kleiner als die Anzahl der Vertices dieser Primitive sein. `indices` bleibt immer Pflicht. Fehlt `previewIndices`, dient das vollständige Netz auch als Vorschau.
+
 Formschlüssel sind optional. Die Reihenfolge der eindeutigen Namen in `mesh.extras.targetNames` gilt für alle Primitives des Meshes. Jedes Ziel liefert `POSITION` und optional `NORMAL` als `VEC3/FLOAT` mit derselben Vertexanzahl wie das Basisnetz. Ein neutraler Avatar kann ohne eingebettete Clips verwendet werden.
 
 Eingebettete Animationen können `translation`, `rotation`, `scale` oder `weights` ansteuern. Die Eingabezeiten sind nicht negative, streng aufsteigende `SCALAR/FLOAT`-Werte. Unterstützt werden `LINEAR`, `STEP` und `CUBICSPLINE`. Der Packer erhält die Clips. Die Live-Steuerung des Studios arbeitet mit den Gelenken und Formschlüsseln des Modells.
@@ -103,7 +115,7 @@ Eingebettete Animationen können `translation`, `rotation`, `scale` oder `weight
 | Meshes / Materialien / Primitives je Mesh | 2 048 / 2 048 / 1 024 |
 | BufferViews / Accessors | je 32 768 |
 | Einträge je Accessor / Summe aller Accessor-Nutzdaten | 12 000 000 / 256 MiB |
-| Vertices / Dreiecksindizes insgesamt | 2 000 000 / 12 000 000 |
+| Vertices insgesamt / Dreiecksindizes je Detailstufe insgesamt | 2 000 000 / 12 000 000 |
 | Formschlüssel je Mesh / Zielvertices insgesamt | 64 / 6 000 000 |
 | Clips / Kanäle und Sampler je Clip | 64 / je 4 096 |
 | Animationszeitpunkte über alle Sampler | 4 000 000 |

@@ -47,7 +47,8 @@ export class Navigation {
     this.invalidate();
   }
   project() {
-    const span=this.base/this.zoom, cam=this.camera;
+    // Give the jump room above the ears, also at oblique camera angles.
+    const span=(this.base+(this.jumping ? .18 : 0))/this.zoom, cam=this.camera;
     this.pixel=span/this.visible;
     cam.top=span*.5;
     cam.bottom=cam.top-this.pixel*this.h;
