@@ -214,6 +214,41 @@ impl Rig {
         self.update_world(false);
     }
 
+    /// Blend out the loose front hem before the planted high-knee folds
+    /// take over. Read the actual FK pose, including manually edited legs.
+    pub(crate) fn hem_freedom(&self) -> f32 {
+        let lift = ["thigh.L", "thigh.R"].map(|key| {
+            let b = &self.bones[self.by_name[key]];
+            (b.rest.inverse() * b.rotation)
+                .normalize()
+                .to_euler(EulerRot::ZYX)
+                .2
+        });
+        let u = ((0.44 + lift[0].min(lift[1])) / 0.38).clamp(0., 1.);
+        u * u * (3. - 2. * u)
+    }
+
+    /// A portable glTF can also contain baked helper tracks. The live
+    /// solver regenerates those joints once from the animated controllers.
+    pub fn prepare_greeting(&mut self, [hair, ears, tail, tie]: [f32; 4]) {
+        for (name, b) in self.names.iter().zip(&mut self.bones) {
+            if !b.flow.is_empty() {
+                b.rotation = b.rest;
+                continue;
+            }
+            let gain = match name.split('.').next() {
+                Some("twin" | "fringe") => hair,
+                Some("ear") => ears,
+                Some("plume") => tail,
+                Some("tie") => tie,
+                _ => continue,
+            };
+            if gain < 1. {
+                b.rotation = b.rest.slerp(b.rotation, gain.max(0.));
+            }
+        }
+    }
+
     pub(crate) fn update_baked(&mut self) {
         self.update_world(true);
     }

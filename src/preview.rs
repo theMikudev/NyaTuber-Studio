@@ -13,14 +13,14 @@ const FPS: usize = 24;
 const COUNT: usize = 6 * FPS;
 const MOVIE: [usize; 2] = [680, 810];
 const STILL: [usize; 2] = [1024, 1280];
-const USAGE: &str = "Aufruf mit --render oder --movie, Modell.nyatube und Zielordner";
+const USAGE: &str = "Aufruf mit --render, --movie oder --trace, Modell.nyatube und Zielordner";
 
 pub fn render(args: &[OsString]) -> Result<(), String> {
     let [option, input, folder] = args else {
         return Err(USAGE.into());
     };
     let movie = match option.to_str() {
-        Some("--render") => false,
+        Some("--render" | "--trace") => false,
         Some("--movie") => true,
         _ => return Err(USAGE.into()),
     };
@@ -38,13 +38,19 @@ pub fn render(args: &[OsString]) -> Result<(), String> {
             folder.display()
         )
     })?;
+    if option == "--trace" {
+        return trace(&mut studio, &mut state, folder);
+    }
     if movie {
         studio.command(&mut state, "loop");
         // Start after one whole turn so the latest spring impulses are
         // present on both sides of the wrap. Omit the duplicate end frame.
         studio.view.center.y = 0.883;
+        let dt = 1.0 / FPS as f32;
+        for _ in 1..COUNT {
+            studio.tick(&state, dt);
+        }
         for i in 0..COUNT {
-            let dt = if i == 0 { 6.0 } else { 1.0 / FPS as f32 };
             studio.tick(&state, dt);
             save(&mut studio, folder, &format!("{:04}", i + 1), MOVIE)?;
         }
@@ -52,6 +58,48 @@ pub fn render(args: &[OsString]) -> Result<(), String> {
     } else {
         stills(&mut studio, &mut state, folder)
     }
+}
+
+// Record transforms, not pictures. A cold seek cannot reproduce the
+// velocity history of a spring. Always pre-roll one complete period.
+fn trace(studio: &mut Studio, state: &mut State, folder: &Path) -> Result<(), String> {
+    if !state.has_cloth {
+        return Err("Das Modell enthält keine Stoffdaten.".into());
+    }
+    for (name, cmd, seconds) in [
+        ("loop", "loop", 6),
+        ("idle", "", 12),
+        ("greeting", "greeting", 12),
+    ] {
+        if cmd == "greeting" && !studio.scene.has_greeting() {
+            continue;
+        }
+        studio.command(state, "reset");
+        if !cmd.is_empty() {
+            studio.command(state, cmd);
+        }
+        let dt = 1. / 48.;
+        let count = seconds * 48;
+        let mut frames = Vec::with_capacity(count + 1);
+        for _ in 1..count {
+            studio.tick(state, dt);
+        }
+        for _ in 0..=count {
+            studio.tick(state, dt);
+            let rig = &studio.scene.rig;
+            let mut f = studio.scene.cloth.as_ref().unwrap().sample();
+            let hair: BTreeMap<_, _> = studio.hair.angles().collect();
+            f["hair"] = serde_json::json!(hair);
+            f["weights"] = serde_json::json!(weights(studio));
+            let skin: Vec<_> = rig.matrices.iter().map(|m| m.to_cols_array()).collect();
+            f["skin"] = serde_json::json!(skin);
+            frames.push(f);
+        }
+        let record = serde_json::json!({"fps":48, "joints":studio.scene.rig.names,"frames":frames});
+        let bytes = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
+        fs::write(folder.join(format!("{name}.json")), bytes).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 fn save(

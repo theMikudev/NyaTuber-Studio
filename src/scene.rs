@@ -33,6 +33,7 @@ pub(crate) struct Target {
 }
 pub struct Scene {
     pub rig: Rig,
+    pub cloth: Option<crate::cloth::Cloth>,
     greeting: Option<greeting::Greeting>,
     pub(crate) head: usize,
     pub(crate) palettes: Palettes,
@@ -80,6 +81,7 @@ impl Scene {
                 .rows()
                 .map(|r| Mat4::from_cols_array(&std::array::from_fn(|i| float(&r[i * 4..]))));
             let rig = Rig::new(doc, matrices)?;
+            let cloth = crate::cloth::Cloth::load(doc, &rig)?;
             let textures = images.pixels.into_iter().map(Texture::new).collect();
             let head = rig
                 .names
@@ -202,6 +204,7 @@ impl Scene {
             Ok(Self {
                 visible,
                 rig,
+                cloth,
                 greeting,
                 head,
                 palettes,

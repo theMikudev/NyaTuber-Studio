@@ -41,7 +41,7 @@ fn run() -> Result<Option<String>, String> {
     #[cfg(feature = "preview")]
     if args
         .first()
-        .is_some_and(|op| op == "--render" || op == "--movie")
+        .is_some_and(|op| op == "--render" || op == "--movie" || op == "--trace")
     {
         return preview::render(&args).map(|_| None);
     }

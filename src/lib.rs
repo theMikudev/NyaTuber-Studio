@@ -1,4 +1,6 @@
+pub mod cloth;
 pub mod format;
+pub mod hair;
 
 use std::fs::File;
 use std::io::{Read, Write};

@@ -166,6 +166,7 @@ pub(crate) fn geometry<T>(
         &images,
     )?;
     validate_animations(&doc, nodes, &shapes, &accessors)?;
+    crate::cloth::validate(&doc)?;
     consume(&doc, &accessors, palettes, images)
 }
 

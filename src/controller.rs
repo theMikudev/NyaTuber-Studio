@@ -3,6 +3,7 @@ use crate::ui::State;
 use glam::Vec3;
 use nyatuber_studio::{
     face::Face,
+    hair::Hair,
     motion::Motion,
     render::{Frame, Renderer, View},
     scene::Scene,
@@ -19,6 +20,7 @@ const LEVELS: [(&str, &str); 8] = [
     ("Krawatte", "Krawatte"),
 ];
 const AXES: [&str; 3] = ["x", "y", "z"];
+const FABRIC: [&str; 3] = ["cloth-sleeves", "cloth-hem", "cloth-ribbons"];
 // The static fit is independent of motion amplitude. At the design size
 // the stored basis is unchanged. Gravity grows gradually above that point.
 fn fit(value: i32) -> [f32; 3] {
@@ -31,6 +33,7 @@ pub struct Studio {
     pub scene: Scene,
     pub view: View,
     pub motion: Motion,
+    pub hair: Hair,
     greeting: Option<f64>,
     renderer: Renderer,
     face: Face,
@@ -42,6 +45,7 @@ pub struct Studio {
 impl Studio {
     pub fn new(scene: Scene, s: &mut State) -> Self {
         s.has_size = scene.has_size();
+        s.has_cloth = scene.cloth.is_some();
         let axes = vec![[0; 3]; scene.rig.names.len()];
         let mut this = Self {
             scene,
@@ -49,6 +53,7 @@ impl Studio {
             renderer: Renderer::default(),
             view: View::default(),
             motion: Motion::default(),
+            hair: Hair::default(),
             greeting: None,
             face: Face::default(),
             part: 0,
@@ -112,6 +117,12 @@ impl Studio {
         self.face.wave(solo.then_some(self.part));
     }
     fn control(&mut self, s: &mut State, id: &str, value: i32) {
+        if FABRIC.contains(&id) {
+            if s.has_cloth {
+                s.control.insert(id.into(), value.clamp(0, 100));
+            }
+            return;
+        }
         if id == "bust-size" {
             if s.has_size {
                 s.control.insert(id.into(), value.clamp(65, 150));
@@ -120,7 +131,8 @@ impl Studio {
         }
         // The four spring gains and individual iris strengths apply to the
         // recording too. Manual pose edits return control to the user.
-        if !id.starts_with("jiggle-") && id != "detail" {
+        let layer = s.has_cloth && matches!(id, "Haare" | "Schweif" | "Ohren" | "Krawatte");
+        if !id.starts_with("jiggle-") && id != "detail" && !layer {
             self.greeting = None;
         }
         let delta = (value - s.value(id)) as f32;
@@ -170,12 +182,21 @@ impl Studio {
         match op {
             "reset" => {
                 self.motion.reset();
+                self.hair = Hair::default();
+                if let Some(cloth) = &mut self.scene.cloth {
+                    cloth.reset();
+                }
                 self.face = Face::default();
                 self.part = 0;
                 self.bone = 0;
                 self.axes.fill([0; 3]);
                 self.view = View::default();
                 s.control.clear();
+                if s.has_cloth {
+                    for id in FABRIC {
+                        s.control.insert(id.into(), 100);
+                    }
+                }
                 if s.has_size {
                     s.control.insert("bust-size".into(), 100);
                 }
@@ -203,7 +224,15 @@ impl Studio {
             } else {
                 "on"
             }),
-            "motion" => self.motion.mode_to(arg),
+            "motion" => {
+                self.motion.mode_to(arg);
+                if arg == "off" {
+                    self.hair = Hair::default();
+                    if let Some(cloth) = &mut self.scene.cloth {
+                        cloth.reset();
+                    }
+                }
+            }
             "jiggle-reset" => {
                 self.face.gain = 1.;
                 for (_, key) in &LEVELS[..3] {
@@ -388,6 +417,8 @@ impl Studio {
             }
         } else {
             self.dirty |= self.motion.active() || self.face.active();
+            self.dirty |=
+                self.motion.mode() == "on" && self.scene.cloth.as_ref().is_some_and(|c| c.active());
         }
         self.dirty |= self.view.spin;
         if self.view.spin {
@@ -401,6 +432,31 @@ impl Studio {
         self.view.weights = (show && s.weights).then_some(self.bone);
         if self.dirty {
             self.pose(s);
+            if let Some(cloth) = &mut self.scene.cloth {
+                if self.motion.mode() != "off" {
+                    let elapsed = if self.motion.mode() == "on" && dt.is_finite() {
+                        dt.max(0.)
+                    } else {
+                        0.
+                    };
+                    let [sleeves, hem, ribbons] = FABRIC.map(|id| s.value(id) as f32 * 0.01);
+                    let rig = &mut self.scene.rig;
+                    if self.greeting.is_some() {
+                        rig.prepare_greeting(
+                            ["Haare", "Ohren", "Schweif", "Krawatte"]
+                                .map(|group| self.motion.gain(group)),
+                        );
+                    }
+                    cloth.apply(
+                        rig,
+                        elapsed,
+                        [sleeves, hem, ribbons, self.motion.gain("Krawatte").min(1.)],
+                    );
+                    self.hair
+                        .apply(rig, elapsed, self.motion.gain("Haare").min(1.));
+                    rig.update();
+                }
+            }
             if s.has_size {
                 let [small, full, gravity] = fit(s.value("bust-size"));
                 let b = &mut self.scene.rig;

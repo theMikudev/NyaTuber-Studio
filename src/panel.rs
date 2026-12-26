@@ -22,6 +22,9 @@ const PALE: u32 = 0xe6fafa;
 const PINK: u32 = 0xf42e86;
 const WAVE: &str = "M2 12H4Q5 12 6 8Q8 1 10 12Q12 23 14 12Q16 3 18 12Q19 16 20 12H22";
 const RESET: &str = "M4 5V11H10M4 11A8 8 0 1 1 6 18";
+const FIGURE: &str = "M10 4a2 2 0 1 0 4 0a2 2 0 1 0-4 0ZM4 8l8 1.5L20 8M12 10v4M9 21l3-7 3 7";
+const FABRIC: &str = "M6 4H18V7H6ZM6 7Q5 14 2 19Q5 17 8 19Q12 22 16 19Q19 17 22 19Q19 14 18 7
+                      M10 7L8 16M14 7L16 16";
 
 fn rgb(value: u32) -> Color {
     Color::srgb(value)
@@ -282,12 +285,7 @@ fn moods(s: &State) -> El {
 fn tabs(tab: &str) -> El {
     let mut bar = row().w_full().role("tablist").label("Feinsteuerung");
     for (id, name, cmd, path) in [
-        (
-            "body",
-            "Körper",
-            "tab:body",
-            "M10 4a2 2 0 1 0 4 0a2 2 0 1 0-4 0ZM4 8l8 1.5L20 8M12 10v4M9 21l3-7 3 7",
-        ),
+        ("body", "Körper", "tab:body", FIGURE),
         (
             "face",
             "Gesicht",
@@ -388,6 +386,11 @@ const MOTION: [Field; 5] = [
     ("Haltung", "Haltung", 0, 100),
     ("Krawatte", "Krawatte", 0, 100),
 ];
+const CLOTH: [Field; 3] = [
+    ("cloth-sleeves", "Ärmel", 0, 100),
+    ("cloth-hem", "Rock", 0, 100),
+    ("cloth-ribbons", "Bänder", 0, 100),
+];
 const JIGGLE: [Field; 4] = [
     ("jiggle-eyes", "Augen", 0, 300),
     ("jiggle-belly", "Bauch", 0, 300),
@@ -405,7 +408,13 @@ const AXES: [Field; 3] = [
 fn initial(id: &str) -> i32 {
     if id == "detail" {
         97
-    } else if id == SIZE.0 || JIGGLE.iter().chain(&MOTION).any(|field| field.0 == id) {
+    } else if id == SIZE.0
+        || JIGGLE
+            .iter()
+            .chain(&MOTION)
+            .chain(&CLOTH)
+            .any(|field| field.0 == id)
+    {
         100
     } else {
         0
@@ -415,13 +424,17 @@ fn initial(id: &str) -> i32 {
 fn readout(id: &str, value: i32) -> String {
     match (id, value) {
         ("yaw" | "x" | "y" | "z", _) => format!("{value}°"),
-        (_, 0) if id.starts_with("jiggle-") => "0 % · Aus".into(),
+        (_, 0) if id.starts_with("jiggle-") || id.starts_with("cloth-") => "0 % · Aus".into(),
         (_, 300) if id.starts_with("jiggle-") => "300 % · extrem".into(),
         _ => format!("{value} %"),
     }
 }
 
-fn slider(s: &State, (id, name, min, max): Field) -> El {
+fn slider(s: &State, field: Field) -> El {
+    slider_width(s, field, INNER)
+}
+
+fn slider_width(s: &State, (id, name, min, max): Field, width: f32) -> El {
     let value = s
         .control
         .get(id)
@@ -431,14 +444,15 @@ fn slider(s: &State, (id, name, min, max): Field) -> El {
     let readout = readout(id, value);
     let jiggle = id.starts_with("jiggle-");
     let boosted = jiggle && value > 100;
-    let position = |v: i32| RADIUS + LENGTH * (v - min) as f32 / (max - min) as f32;
+    let length = width - 2. * RADIUS;
+    let position = |v: i32| RADIUS + length * (v - min) as f32 / (max - min) as f32;
     let x = position(value);
     let zero = position(if id == SIZE.0 { 100 } else { 0 });
     let submit = move |s: &mut State, v: i32| {
         s.command = Some(format!("control:{id}:{}", v.clamp(min, max)));
     };
     let mut track = el()
-        .size(INNER, 16.)
+        .size(width, 16.)
         .key(format!("control:{id}"))
         .role("slider")
         .label(name)
@@ -456,7 +470,7 @@ fn slider(s: &State, (id, name, min, max): Field) -> El {
             if d.phase == Phase::Down {
                 d.data = value as f32;
             }
-            let t = ((d.x - RADIUS) / LENGTH).clamp(0., 1.);
+            let t = ((d.x - RADIUS) / length).clamp(0., 1.);
             let v = if d.cancelled() {
                 d.data as i32
             } else {
@@ -466,7 +480,7 @@ fn slider(s: &State, (id, name, min, max): Field) -> El {
             tx.instant();
         })
         .child(
-            el().size(INNER, 4.)
+            el().size(width, 4.)
                 .radius(2.)
                 .fill(rgb(RULE))
                 .absolute(0., 6.),
@@ -509,7 +523,7 @@ fn slider(s: &State, (id, name, min, max): Field) -> El {
             .absolute(x - RADIUS, 8. - RADIUS),
     );
     let title = row()
-        .size(INNER, 15.)
+        .size(width, 15.)
         .center_y()
         .justify_between()
         .child(label(name, 12.5, 500., 0x293750))
@@ -519,7 +533,7 @@ fn slider(s: &State, (id, name, min, max): Field) -> El {
             500.,
             if boosted { 0xb01a5a } else { MUTED },
         ));
-    col().w(INNER).h(31.).child(title).child(track)
+    col().w(width).h(31.).child(title).child(track)
 }
 
 fn rig() -> El {
@@ -556,6 +570,49 @@ fn sliders(s: &State, parent: El, fields: &[Field]) -> El {
     fields
         .iter()
         .fold(parent, |items, &field| items.child(slider(s, field)))
+}
+
+// Two columns keep all eight gains in reach at the minimum window height.
+// Even at this width there is more than one logical pixel per 1% step.
+fn motion_details(s: &State) -> El {
+    if !s.has_cloth {
+        return sliders(
+            s,
+            col()
+                .w_full()
+                .justify_between()
+                .child(label("Bewegungsstärke", 13., 600., INK).h(17.)),
+            &MOTION,
+        );
+    }
+    let width = (INNER - 20.) / 2.;
+    let column = |title: &'static str, icon: &str, fields: [Field; 4]| {
+        let heading = row()
+            .w_full()
+            .h(20.)
+            .center_y()
+            .gap(6.)
+            .child(symbol(icon, TEAL, 17.))
+            .child(label(title, 13., 600., INK));
+        let group = col()
+            .w(width)
+            .h_full()
+            .role("group")
+            .label(title)
+            .justify_between()
+            .child(heading);
+        fields.into_iter().fold(group, |group, field| {
+            group.child(slider_width(s, field, width))
+        })
+    };
+    let [hair, tail, ears, posture, tie] = MOTION;
+    let [sleeves, hem, ribbons] = CLOTH;
+    row()
+        .w_full()
+        .justify_between()
+        .child(column("Figur", FIGURE, [hair, tail, ears, posture]))
+        .child(el().w(1.).h_full().fill(rgb(RULE)))
+        .child(column("Stoff", FABRIC, [sleeves, hem, ribbons, tie]))
 }
 
 fn selector(
@@ -743,7 +800,7 @@ fn rig_details(s: &State) -> El {
     sliders(s, controls, &AXES).child(buttons)
 }
 
-fn details(tab: &str, advanced: bool) -> El {
+fn details(tab: &str, advanced: bool, has_cloth: bool) -> El {
     if tab == "jiggle" {
         let title = "Jiggle auf 100 % setzen";
         let button = row()
@@ -762,6 +819,7 @@ fn details(tab: &str, advanced: bool) -> El {
         (true, _) => "Details schließen",
         (false, "face") => "Augen und Mund im Detail",
         (false, "rig") => "Rig-Details öffnen",
+        (false, "body") if has_cloth => "Bewegung und Stoff im Detail",
         _ => "Körper und Bewegung im Detail",
     };
     let color = if advanced { 0xffffff } else { TEAL };
@@ -793,11 +851,7 @@ pub fn panel(s: &State) -> El {
         ("jiggle", _) => jiggle(s),
         ("face", true) => face_details(s),
         ("rig", true) => rig_details(s),
-        ("body", true) => sliders(
-            s,
-            fields().child(label("Bewegungsstärke", 13., 600., INK).h(17.)),
-            &MOTION,
-        ),
+        ("body", true) => motion_details(s),
         ("face", false) => sliders(s, fields(), &FACE),
         ("rig", false) => rig(),
         _ => sliders(s, fields(), &BODY),
@@ -853,7 +907,7 @@ pub fn panel(s: &State) -> El {
                         .help("Nur die vier Federungen auf 100 % setzen"),
                 )
         } else {
-            details(tab, advanced)
+            details(tab, advanced, s.has_cloth)
         })
         .child(space(9., 18.))
 }
@@ -1056,6 +1110,76 @@ mod tests {
     }
 
     #[test]
+    fn cloth_models_keep_eight_independent_motion_controls_in_reach() {
+        let legacy = inspector("body", true, 526., 1.);
+        for (id, _, min, max) in CLOTH {
+            assert_eq!((min, initial(id), max), (0, 100, 100));
+            assert_eq!(readout(id, 0), "0 % · Aus");
+            assert!(legacy.presented(&format!("control:{id}")).is_none());
+        }
+        for (id, ..) in MOTION {
+            let ([_, _, width, _], _) = legacy.presented(&format!("control:{id}")).unwrap();
+            assert!((width - INNER).abs() <= 1.);
+        }
+        for (height, scale) in [(526., 1.25), (716., 1.)] {
+            let mut ui = Runtime::new(
+                State {
+                    has_cloth: true,
+                    has_size: true,
+                    has_greeting: true,
+                    advanced: true,
+                    control: [("cloth-sleeves".into(), 0), ("cloth-hem".into(), 65)].into(),
+                    ..State::default()
+                },
+                |s, _| panel(s),
+                (WIDTH, height),
+                Env {
+                    system_dark: false,
+                    scale,
+                },
+            );
+            ui.frame(0.);
+            let ([_, y, _, h], _) = ui.presented("motion:pause").unwrap();
+            let ([_, footer, _, _], _) = ui.presented("details").unwrap();
+            let mut bottom = y + h;
+            for (left, right) in [
+                ("Haare", "cloth-sleeves"),
+                ("Schweif", "cloth-hem"),
+                ("Ohren", "cloth-ribbons"),
+                ("Haltung", "Krawatte"),
+            ] {
+                let mut end = 0.;
+                let mut row_end = bottom;
+                for id in [left, right] {
+                    let key = format!("control:{id}");
+                    let ([x, y, w, h], _) = ui.presented(&key).unwrap();
+                    assert!(
+                        x > end
+                            && w > 115.
+                            && x + w < WIDTH
+                            && h >= 15.
+                            && y > bottom
+                            && y + h < footer
+                            && footer < height,
+                        "{key} at {height} pt: {x} {y} {w} {h}"
+                    );
+                    end = x + w;
+                    row_end = row_end.max(y + h);
+                    let mid = y + h / 2.;
+                    ui.pointer_down(x + 1., mid);
+                    ui.frame(1. / 60.);
+                    assert_eq!(ui.state.command.take(), Some(format!("{key}:0")));
+                    ui.pointer_move(x + w - 1., mid);
+                    ui.pointer_up(x + w - 1., mid);
+                    ui.frame(1. / 60.);
+                    assert_eq!(ui.state.command.take(), Some(format!("{key}:100")));
+                }
+                bottom = row_end;
+            }
+        }
+    }
+
+    #[test]
     fn fitted_models_show_a_separate_live_slider_at_small_heights() {
         assert_eq!((SIZE.2, initial(SIZE.0), SIZE.3), (65, 100, 150));
         assert!(inspector("jiggle", false, 526., 1.)
@@ -1066,6 +1190,7 @@ mod tests {
                 State {
                     has_size: true,
                     has_greeting: true,
+                    has_cloth: true,
                     tab: "jiggle".into(),
                     ..State::default()
                 },
@@ -1082,6 +1207,9 @@ mod tests {
             let ([_, b, _, _], _) = ui.presented("jiggle-reset").unwrap();
             assert!(j + hj <= y && y + height <= b && b < h);
             assert!(ui.find("detail-wave").is_some());
+            for (id, ..) in JIGGLE {
+                assert!(ui.find(&format!("control:{id}")).is_some());
+            }
             for v in [65, 100, 150] {
                 let px = x + 6.5 + (w - 13.) * (v - 65) as f32 / 85.;
                 ui.pointer_down(px, y + height / 2.);
