@@ -43,7 +43,7 @@
       <b>NyaTuber <span>Studio</span></b>
       <span class="brand-title" id="model-name"></span>
     </div>
-    <span class="version">v0.1.0</span>
+    <span class="version">v0.2.0</span>
     <nav class="head-actions" aria-label="Datei und Ansicht">
       <button id="open" title="Modell öffnen (Strg+O)" aria-label="Modell öffnen"><svg><use href="#i-open"/></svg><span>Öffnen</span></button>
       <button id="camera" title="Webcam auswählen" aria-label="Kamera"><svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="13.5" height="14" rx="2.7"/><path d="M16 10l5.5-3v10L16 14Z"/></svg><span>Kamera</span></button>
@@ -89,7 +89,11 @@
           <h2>Bedienung</h2>
           <dl><dt>Drehen</dt><dd>Ziehen</dd><dt>Verschieben</dt><dd>Rechts ziehen oder zwei Finger</dd><dt>Zoomen</dt><dd>Scrollen oder aufziehen</dd><dt>Einpassen</dt><dd>Doppelklick oder F</dd><dt>Ansichten</dt><dd>1 – 4</dd><dt>Bewegung pausieren</dt><dd>P</dd><dt>Blinzeln</dt><dd>B</dd><dt>Welle beider Augen</dt><dd>W</dd><dt>Nur Modell</dt><dd>H</dd></dl>
           <p>Alle Änderungen bleiben in diesem Fenster. Das PNG zeigt die aktuelle Pose vor transparentem Hintergrund.</p>
+          <button type="button" id="licenses">Lizenzen anzeigen</button>
         </aside>
+        <dialog id="credits"><form method="dialog"><button id="close-credits">Schließen</button></form>
+          <h2>Komponenten und Lizenzen</h2><pre id="license-text"></pre>
+        </dialog>
       </div>
       <button id="exitclean" class="square glass" title="Bedienung einblenden (Esc)" aria-label="Bedienung einblenden" hidden><svg><use href="#i-close"/></svg></button>
       <span id="toast" role="status" hidden></span>

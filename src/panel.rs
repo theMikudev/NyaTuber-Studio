@@ -1,0 +1,608 @@
+//! Native Rune inspector. The renderer acknowledges changes with a fresh
+//! snapshot, so presets, keyboard commands and manual edits share one state.
+use crate::ui::State;
+use rune::{
+    canvas, col, el, row, text, Color, Cursor, Drag, El, LineCap, Phase, Shape, TextStyle, Tx,
+};
+
+const WIDTH: f32 = 328.;
+const INSET: f32 = 20.;
+const INNER: f32 = WIDTH - 2. * INSET;
+const INK: u32 = 0x192238;
+const LABEL: u32 = 0x40516c;
+const MUTED: u32 = 0x62718a;
+const RULE: u32 = 0xdce3ee;
+const WASH: u32 = 0xf3f6fa;
+const TEAL: u32 = 0x087482;
+const CYAN: u32 = 0x09adbc;
+const PALE: u32 = 0xe6fafa;
+const PINK: u32 = 0xf42e86;
+
+fn rgb(value: u32) -> Color {
+    Color::srgb(value)
+}
+
+fn label(value: &str, size: f32, weight: f32, color: u32) -> El {
+    text(value.to_owned())
+        .font(TextStyle::new(size, weight))
+        .color(rgb(color))
+}
+
+// Distribute spare height among controls and gaps, keeping a 526 pt layout
+// usable without scrolling on short displays.
+fn flexible(item: El, min: f32, max: f32) -> El {
+    item.grow(max - min).flex_basis(min).min_h(min).max_h(max)
+}
+
+fn space(min: f32, max: f32) -> El {
+    flexible(el(), min, max)
+}
+
+fn action(item: El, command: &'static str, name: &'static str) -> El {
+    item.key(command)
+        .role("button")
+        .label(name)
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .focus_ring(2., 2., rgb(TEAL))
+        .press_offset(0., 1.)
+        .on_press(move |s: &mut State| s.command = Some(command.into()))
+}
+
+fn choice(item: El, command: &'static str, name: &'static str, active: bool, fill: u32) -> El {
+    action(item, command, name)
+        .a11y_selected(active)
+        .fill(rgb(if active { PALE } else { fill }))
+        .border(
+            if active { 1.5 } else { 1. },
+            rgb(if active {
+                CYAN
+            } else if fill == WASH {
+                WASH
+            } else {
+                RULE
+            }),
+        )
+        .hover_border(rgb(CYAN))
+        .hover_fill(rgb(0xecfafc))
+}
+
+fn symbol(path: &str, color: u32, size: f32) -> El {
+    let shape = Shape::new()
+        .stroke_svg(path, 1.9, LineCap::Round, rgb(color))
+        .view_box(24., 24.);
+    canvas(shape).size(size, size).a11y_hidden()
+}
+
+// Draw the mascot in the three poses with the same silhouette and highlights
+// as the viewport. All artwork is scalable Rune geometry.
+fn pose_art(id: &str, active: bool) -> El {
+    let ink = rgb(if active { 0x11495b } else { LABEL });
+    let hair = "M24 8C18 5 16 11 16 16C16 20 14 24 11 26C17 26 21 22 22 16L23 10Z
+                M34 8C40 5 42 11 42 16C42 20 44 24 47 26C41 26 37 22 36 16L35 10Z";
+    let arms = match id {
+        "wave" => "M24 18L15 22L10 12M34 18L41 31",
+        "stage" => "M24 18L14 21L4 18M34 18L44 21L54 18",
+        _ => "M24 18L17 31M34 18L41 31",
+    };
+    let mut shape = Shape::new()
+        .fill_svg(hair, rgb(0xbdeff1))
+        .stroke_svg(hair, 1.35, LineCap::Round, rgb(0x03a3b0))
+        .stroke_svg(
+            "M23.7 9a5.3 5.3 0 1 0 10.6 0a5.3 5.3 0 1 0-10.6 0Z
+                     M21 32L25.3 23.5L24 17.5Q29 15.5 34 17.5L32.7 23.5L37 32Q29 34.6 21 32Z
+                     M26.4 33.4L25.6 44.2M31.6 33.4L32.4 44.2",
+            1.85,
+            LineCap::Round,
+            ink,
+        )
+        .stroke_svg(arms, 1.95, LineCap::Round, ink);
+    if id != "rest" {
+        let sparkle = if id == "wave" {
+            "M11 7L12 4M7 8L5.5 6M5 12L2 12"
+        } else {
+            "M47 6V12M44 9H50"
+        };
+        shape = shape.stroke_svg(sparkle, 2., LineCap::Round, rgb(PINK));
+    }
+    canvas(shape.view_box(58., 48.))
+        .size(45., 37.)
+        .a11y_hidden()
+}
+
+fn poses(s: &State) -> El {
+    let mut tiles = row().w_full().gap(9.).role("group").label("Pose wählen");
+    for (id, name, cmd) in [
+        ("rest", "Neutral", "pose:rest"),
+        ("wave", "Winken", "pose:wave"),
+        ("stage", "Bühne", "pose:stage"),
+    ] {
+        let active = s.pose == id || (s.pose.is_empty() && id == "rest");
+        let tile = col()
+            .grow(1.)
+            .h_full()
+            .center()
+            .gap(2.)
+            .radius(11.)
+            .child(pose_art(id, active))
+            .child(label(name, 12., 600., if active { TEAL } else { LABEL }));
+        tiles = tiles.child(choice(tile, cmd, name, active, 0xffffff));
+    }
+    flexible(tiles, 60., 91.)
+}
+
+const MOODS: [(&str, &str, &str, &str); 5] = [
+    (
+        "plain",
+        "Neutral",
+        "mood:plain",
+        "M11.5 13.5v1.4M20.5 13.5v1.4M12.7 19h6.6",
+    ),
+    (
+        "smile",
+        "Lächeln",
+        "mood:smile",
+        "M11.5 13v1.4M20.5 13v1.4M11 18.5q5 6.5 10 0",
+    ),
+    (
+        "wink",
+        "Zwinkern",
+        "mood:wink",
+        "M11 13v1.5M18 14q2-3 4-.5M11.5 19q4.7 6.2 9.2-.5",
+    ),
+    (
+        "joy",
+        "Freude",
+        "mood:joy",
+        "M9.4 14q2-4 4 0M18.5 14q2-4 4 0M10.6 18a5.4 4.6 0 0 0 10.8 0Z",
+    ),
+    (
+        "wow",
+        "Staunen",
+        "mood:wow",
+        "M11.5 12v1.8M20.5 12v1.8M13 20a3 3.3 0 1 0 6 0a3 3.3 0 1 0-6 0Z",
+    ),
+];
+
+fn expression(s: &State) -> El {
+    let mood = MOODS
+        .iter()
+        .find(|m| s.mood == m.0)
+        .map_or("Angepasst", |m| m.1);
+    let eye = Shape::new()
+        .view_box(24., 24.)
+        .stroke_svg(
+            "M2.5 9.5Q12 19.5 21.5 9.5M5.5 12.5L3.3 15M9.8 14l-.8 3M14.2 14l.8 3M18.5 12.5l2.2 2.5",
+            1.9,
+            LineCap::Round,
+            rgb(TEAL),
+        )
+        .stroke_svg("M17 3V7M15 5H19", 2., LineCap::Round, rgb(PINK));
+    let blink = row()
+        .size(91., 28.)
+        .center()
+        .gap(5.)
+        .radius(8.)
+        .fill(rgb(PALE))
+        .hover_fill(rgb(0xd0f5f7))
+        .hover_border(rgb(CYAN))
+        .border(1., rgb(0x9fe0e5))
+        .child(canvas(eye).size(18., 18.).a11y_hidden())
+        .child(label("Blinzeln", 12., 600., TEAL));
+    row()
+        .w_full()
+        .h(28.)
+        .center_y()
+        .gap(8.)
+        .child(label("Ausdruck", 17., 650., INK))
+        .child(label(mood, 12., 500., MUTED).grow(1.))
+        .child(action(blink, "blink", "Blinzeln"))
+}
+
+fn moods(s: &State) -> El {
+    let mut choices = row()
+        .w_full()
+        .gap(8.)
+        .role("group")
+        .label("Ausdruck wählen");
+    for (id, name, cmd, path) in MOODS {
+        let active = s.mood == id;
+        let ink = rgb(if active { TEAL } else { LABEL });
+        let face = Shape::new()
+            .view_box(32., 32.)
+            .stroke_svg(
+                "M4 16a12 12 0 1 0 24 0a12 12 0 1 0-24 0Z",
+                1.8,
+                LineCap::Round,
+                ink,
+            )
+            .stroke_svg(path, 1.9, LineCap::Round, ink);
+        let tile = el()
+            .grow(1.)
+            .h_full()
+            .center()
+            .radius(9.)
+            .child(canvas(face).size(26., 26.).a11y_hidden());
+        choices = choices.child(choice(tile, cmd, name, active, WASH).help(name));
+    }
+    flexible(choices, 34., 47.)
+}
+
+fn tabs(tab: &str) -> El {
+    let mut bar = row().w_full().role("tablist").label("Feinsteuerung");
+    for (id, name, cmd, path) in [
+        (
+            "body",
+            "Körper",
+            "tab:body",
+            "M10 4a2 2 0 1 0 4 0a2 2 0 1 0-4 0ZM4 8l8 1.5L20 8M12 10v4M9 21l3-7 3 7",
+        ),
+        (
+            "face",
+            "Gesicht",
+            "tab:face",
+            "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0ZM9 10v1M15 10v1M8.5 14Q12 19 15.5 14",
+        ),
+        (
+            "rig",
+            "Rig",
+            "tab:rig",
+            "M6.5 6a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0Z
+             M3 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0Z
+             M16 15a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0Z
+             M6.2 15.4L8.3 8.6M11 8l5.5 5M8 17.4l8-1.9",
+        ),
+    ] {
+        let active = id == tab;
+        let ink = if active { INK } else { MUTED };
+        let item = row()
+            .grow(1.)
+            .h_full()
+            .center()
+            .gap(6.)
+            .hover_fill(rgb(WASH))
+            .border_sides(
+                [0., 0., if active { 3. } else { 1. }, 0.],
+                rgb(if active { CYAN } else { RULE }),
+            )
+            .child(symbol(path, ink, 17.))
+            .child(label(name, 13., if active { 650. } else { 550. }, ink));
+        bar = bar.child(action(item, cmd, name).role("tab").a11y_selected(active));
+    }
+    flexible(bar, 36., 46.)
+}
+
+fn motion(s: &State) -> El {
+    let mut group = row()
+        .size(148., 32.)
+        .padding(3.)
+        .radius(9.)
+        .fill(rgb(WASH))
+        .role("group")
+        .label("Bewegung");
+    for (mode, cmd, name, w) in [
+        ("on", "motion:on", "An", 42.),
+        ("pause", "motion:pause", "Pause", 56.),
+        ("off", "motion:off", "Aus", 44.),
+    ] {
+        let active = s.motion == mode;
+        let button = el()
+            .size(w, 26.)
+            .center()
+            .radius(7.)
+            .fill(if active {
+                rgb(TEAL)
+            } else {
+                Color::TRANSPARENT
+            })
+            .hover_fill(rgb(if active { 0x075f6d } else { 0xe4ebf3 }))
+            .child(label(
+                name,
+                12.,
+                600.,
+                if active { 0xffffff } else { LABEL },
+            ));
+        group = group.child(action(button, cmd, name).a11y_selected(active));
+    }
+    row()
+        .h(32.)
+        .w_full()
+        .center_y()
+        .justify_between()
+        .child(label("Bewegung", 13., 600., INK))
+        .child(group)
+}
+
+type Field = (&'static str, &'static str, i32, i32);
+const BODY: [Field; 5] = [
+    ("yaw", "Kopf drehen", -13, 13),
+    ("ears", "Ohren neigen", -100, 100),
+    ("hair", "Zöpfe schwingen", -100, 100),
+    ("curl", "Finger beugen", 0, 100),
+    ("tail", "Schweif heben", -100, 100),
+];
+const FACE: [Field; 6] = [
+    ("look", "Blickrichtung", -100, 100),
+    ("Blink.L", "Linkes Auge schließen", 0, 100),
+    ("Blink.R", "Rechtes Auge schließen", 0, 100),
+    ("brows", "Augenbrauen", -100, 100),
+    ("smile", "Mundwinkel", -100, 100),
+    ("vowel", "Mund öffnen", 0, 100),
+];
+
+fn slider(s: &State, (id, name, min, max): Field) -> El {
+    const RADIUS: f32 = 6.5;
+    const LENGTH: f32 = INNER - 2. * RADIUS;
+    let value = s
+        .control
+        .get(id)
+        .copied()
+        .unwrap_or_default()
+        .clamp(min, max);
+    let readout = if id == "yaw" {
+        format!("{value}°")
+    } else {
+        format!("{value} %")
+    };
+    let position = |v: i32| RADIUS + LENGTH * (v - min) as f32 / (max - min) as f32;
+    let x = position(value);
+    let zero = position(0);
+    let submit = move |s: &mut State, v: i32| {
+        s.command = Some(format!("control:{id}:{}", v.clamp(min, max)));
+    };
+    let mut track = el()
+        .size(INNER, 16.)
+        .key(format!("control:{id}"))
+        .role("slider")
+        .label(name)
+        .focusable(true)
+        .focus_ring(2., 2., rgb(TEAL))
+        .cursor(Cursor::Pointer)
+        .range_value(value as f64, min as f64, max as f64)
+        .range_step(1.)
+        .a11y_value(readout.clone())
+        .on_step(move |s: &mut State, steps: i32, _: &mut Tx| {
+            submit(s, value.saturating_add(steps))
+        })
+        .on_set_value(move |s: &mut State, v: f64, _: &mut Tx| submit(s, v.round() as i32))
+        .on_drag(move |s: &mut State, d: &mut Drag, tx: &mut Tx| {
+            if d.phase == Phase::Down {
+                d.data = value as f32;
+            }
+            let t = ((d.x - RADIUS) / LENGTH).clamp(0., 1.);
+            let v = if d.cancelled() {
+                d.data as i32
+            } else {
+                min + (t * (max - min) as f32).round() as i32
+            };
+            submit(s, v);
+            tx.instant();
+        })
+        .child(
+            el().size(INNER, 4.)
+                .radius(2.)
+                .fill(rgb(RULE))
+                .absolute(0., 6.),
+        );
+    if value != 0 {
+        track = track.child(
+            el().size((zero - x).abs(), 4.)
+                .radius(2.)
+                .fill(rgb(CYAN))
+                .absolute(zero.min(x), 6.),
+        );
+    }
+    track = track.child(
+        el().size(13., 13.)
+            .radius(RADIUS)
+            .fill(Color::WHITE)
+            .border(2., rgb(0x078f9e))
+            .shadow(1., 2., Color::srgba(0x003c7029))
+            .absolute(x - RADIUS, 8. - RADIUS),
+    );
+    let title = row()
+        .size(INNER, 15.)
+        .center_y()
+        .justify_between()
+        .child(label(name, 12.5, 500., 0x293750))
+        .child(label(&readout, 12., 500., MUTED));
+    col().w(INNER).h(31.).child(title).child(track)
+}
+
+fn rig(s: &State) -> El {
+    let mut views = row().w_full().h(34.).gap(4.);
+    for (name, cmd) in [
+        ("Vorne", "view:front"),
+        ("Seite", "view:side"),
+        ("Hinten", "view:back"),
+        ("Porträt", "view:portrait"),
+    ] {
+        let button = el()
+            .grow(1.)
+            .h_full()
+            .center()
+            .radius(8.)
+            .fill(rgb(WASH))
+            .hover_fill(rgb(PALE))
+            .child(label(name, 12., 600., LABEL));
+        views = views.child(action(button, cmd, name));
+    }
+    let hint = if s.advanced {
+        "Wähle einen Knochen am Modell oder in der Liste."
+    } else {
+        "Öffne die Rig-Details, um Knochen zu drehen und Gewichte zu prüfen."
+    };
+    col()
+        .w_full()
+        .justify_center()
+        .gap(12.)
+        .child(label("Ansicht", 14., 600., INK))
+        .child(views)
+        .child(el().h(1.).w_full().fill(rgb(RULE)))
+        .child(label("Knochen und Gewichte", 14., 600., INK))
+        .child(label(hint, 13., 450., LABEL).w(INNER).wrap())
+}
+
+fn details(tab: &str, advanced: bool) -> El {
+    let title = match (advanced, tab) {
+        (true, _) => "Details schließen",
+        (false, "face") => "Augen und Mund im Detail",
+        (false, "rig") => "Rig-Details öffnen",
+        _ => "Körper und Bewegung im Detail",
+    };
+    let color = if advanced { 0xffffff } else { TEAL };
+    let tuning = "M3 6H14M18 6H21M3 12H6M10 12H21M3 18H14M18 18H21
+        M14 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0ZM6 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0ZM14 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0Z";
+    let button = row()
+        .w_full()
+        .h(36.)
+        .radius(9.)
+        .center()
+        .gap(8.)
+        .fill(rgb(if advanced { TEAL } else { PALE }))
+        .hover_fill(rgb(if advanced { 0x075f6d } else { 0xcff3f5 }))
+        .child(symbol(tuning, color, 17.))
+        .child(label(title, 12.5, 600., color));
+    action(button, "details", title).a11y_selected(advanced)
+}
+
+pub fn panel(s: &State) -> El {
+    let tab = match s.tab.as_str() {
+        "face" => "face",
+        "rig" => "rig",
+        _ => "body",
+    };
+    let controls = if tab == "rig" {
+        rig(s)
+    } else {
+        let fields: &[Field] = if tab == "face" { &FACE } else { &BODY };
+        fields
+            .iter()
+            .fold(col().w_full().justify_between(), |col, field| {
+                col.child(slider(s, *field))
+            })
+    };
+    let form = flexible(
+        controls.role("tabpanel").key(format!("sheet:{tab}")),
+        186.,
+        if tab == "face" { 309. } else { 269. },
+    );
+    col()
+        .key("inspector")
+        .role("group")
+        .label("Figur einstellen")
+        .w(WIDTH)
+        .h_full()
+        .px(INSET)
+        .fill(Color::WHITE)
+        .border_sides([0., 0., 0., 1.], rgb(RULE))
+        .child(space(10., 23.))
+        .child(row().h(22.).center_y().child(label("Pose", 17., 650., INK)))
+        .child(space(6., 12.))
+        .child(poses(s))
+        .child(space(9., 25.))
+        .child(expression(s))
+        .child(space(6., 11.))
+        .child(moods(s))
+        .child(space(5., 20.))
+        .child(tabs(tab))
+        .child(space(8., 18.))
+        .child(motion(s))
+        .child(space(6., 15.))
+        .child(el().w_full().h(1.).fill(rgb(RULE)))
+        .child(space(7., 18.))
+        .child(form)
+        .child(el().grow(12.).flex_basis(9.).min_h(9.))
+        .child(el().w_full().h(1.).fill(rgb(RULE)))
+        .child(space(9., 16.))
+        .child(details(tab, s.advanced))
+        .child(space(9., 18.))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Runtime};
+
+    fn inspector(tab: &str, height: f32, scale: f32) -> Runtime<State> {
+        let mut s = State::default();
+        tab.clone_into(&mut s.tab);
+        let mut ui = Runtime::new(
+            s,
+            |state, _| panel(state),
+            (WIDTH, height),
+            Env {
+                system_dark: false,
+                scale,
+            },
+        );
+        ui.frame(0.);
+        ui
+    }
+
+    #[test]
+    fn compact_panel_commands_and_views_are_reachable() {
+        let mut ui = inspector("rig", 526., 1.25);
+        for key in [
+            "pose:rest",
+            "pose:wave",
+            "pose:stage",
+            "blink",
+            "mood:plain",
+            "mood:smile",
+            "mood:wink",
+            "mood:joy",
+            "mood:wow",
+            "tab:body",
+            "tab:face",
+            "tab:rig",
+            "motion:on",
+            "motion:pause",
+            "motion:off",
+            "view:front",
+            "view:side",
+            "view:back",
+            "view:portrait",
+            "details",
+        ] {
+            let (r, _) = ui
+                .presented(key)
+                .unwrap_or_else(|| panic!("Missing: {key}"));
+            assert!(
+                r[0] >= 0. && r[0] + r[2] <= WIDTH + 0.5 && r[1] >= 0. && r[1] + r[3] <= 526.5,
+                "{key} outside panel: {r:?}"
+            );
+            let (x, y) = ui.find(key).unwrap();
+            ui.pointer_down(x, y);
+            ui.pointer_up(x, y);
+            ui.frame(1. / 60.);
+            assert_eq!(ui.state.command.take().as_deref(), Some(key));
+        }
+    }
+
+    #[test]
+    fn drag_all_controls_to_both_ends() {
+        for (tab, fields) in [("body", &BODY[..]), ("face", &FACE[..])] {
+            let mut ui = inspector(tab, 526., 1.);
+            let footer = ui.presented("details").unwrap().0[1];
+            let mut bottom = 0.;
+            for &(id, _, min, max) in fields {
+                let key = format!("control:{id}");
+                let ([x, y, w, h], _) = ui.presented(&key).unwrap();
+                assert!(
+                    x >= 0. && x + w <= WIDTH && y >= bottom && y + h < footer,
+                    "{key} outside panel"
+                );
+                bottom = y + h;
+                let mid = y + h / 2.;
+                ui.pointer_down(x + 1., mid);
+                ui.frame(1. / 60.);
+                assert_eq!(ui.state.command.take(), Some(format!("{key}:{min}")));
+                ui.pointer_move(x + w - 1., mid);
+                ui.pointer_up(x + w - 1., mid);
+                ui.frame(1. / 60.);
+                assert_eq!(ui.state.command.take(), Some(format!("{key}:{max}")));
+            }
+        }
+    }
+}

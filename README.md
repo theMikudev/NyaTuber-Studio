@@ -1,14 +1,14 @@
 # NyaTuber Studio
 
-Eine portable Windows-Anwendung für lokale NyaTube-Modelle. Die einzelne EXE enthält den Rust-Dateileser, die Oberfläche, die Bewegungsdaten und den WebGL-Renderer. Eine Figur kommt separat als `.nyatube`-Datei dazu.
+Die native Oberfläche nutzt [Rune von Anomaly](https://github.com/anomalyco/rune/tree/fe9b5cfd5409a32d66958d3ecad4645197ae2c75). Das Backend ist in Rust geschrieben. Die einzelne EXE enthält den Rust-Dateileser, die Oberfläche, die Bewegungsdaten und den WebGL-Renderer. Eine Figur kommt separat als `.nyatube`-Datei dazu.
 
 ## Start
 
 1. **NyaTuber-Studio.exe** auf einem Windows-PC mit x64-Prozessor öffnen.
 2. **Modell öffnen** wählen oder eine `.nyatube`-Datei ins Fenster ziehen. Du kannst sie auch direkt auf die EXE ziehen. Mit **Strg + O** wechselst du die Figur. Beim Wechsel gehen die aktuellen Pose-Einstellungen verloren.
-3. **Neutral**, **Winken** oder **Bühne** testen. Unter **Rig** drehst du einzelne Gelenke und blendest die Hautgewichte ein. **PNG speichern** exportiert eine freigestellte Ansicht mit 2.400 Pixeln an der langen Seite.
+3. **Neutral**, **Winken** oder **Bühne** testen. Über **Körper und Bewegung im Detail** regelst du die Federn einzeln. Unter **Rig** drehst du einzelne Gelenke und blendest die Hautgewichte ein. **PNG speichern** exportiert eine freigestellte Ansicht mit 2.400 Pixeln an der langen Seite.
 
-Vorausgesetzt werden Windows 10 oder 11 x64, ein WebGL-2-fähiger Grafiktreiber und die [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Auf Windows 11 gehört sie zum System. Der Loader und die C-Laufzeit sind statisch eingebunden. Für die EXE brauchst du weder Node noch Rust. WebView2 legt Profildaten im temporären Windows-Verzeichnis unter `NyaTuberStudio` ab. Der Programmordner bleibt frei von Begleitdateien.
+Vorausgesetzt werden Windows 10 oder 11 x64, ein WebGL-2-fähiger Grafiktreiber und die [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Auf Windows 11 gehört sie zum System. Rune verwendet DirectX 12. Wenn die native Grafikoberfläche beim Start nicht verfügbar ist, lädt die Anwendung eine kompatible Ansicht in WebView2. Der Loader und die C-Laufzeit sind statisch eingebunden. Für die EXE brauchst du weder Node noch Rust. WebView2 legt Profildaten im temporären Windows-Verzeichnis unter `NyaTuberStudio` ab. Der Programmordner bleibt frei von Begleitdateien.
 
 ## Kamera
 
@@ -34,13 +34,23 @@ Für den Windows-Build werden aktuelles stabiles Rust für MSVC, Visual Studio B
 Die Ausgabe befindet sich unter `target\x86_64-pc-windows-msvc\release\NyaTuber-Studio.exe`. Der Build erzeugt zuerst die lokalen Web-Ressourcen in `dist`. Rust bindet diese inklusive des Icons direkt ein. Das Sperrfile von Cargo und das von npm gehören zum Projekt.
 
 ```powershell
-cargo test --locked --lib
+cargo test --locked
 npx playwright install chromium
 npm test
 npm test -- "C:\Modelle\AOI.nyatube"
+npm test -- "C:\Modelle\AOI.nyatube" --native
 node tests/camera.cjs
+cargo run --features preview -- --snap studio.png --scene studio --scale 1
 ```
 
 Die Webtests simulieren die native Dateiauswahl und zwei Kameras. Ein Test mit echter Kamera und Windows-Fenster ist separat erforderlich. Auf Linux können die Formatprüfungen und der Packer mit `cargo run --release -- --check Modell.nyatube` oder `--pack Vorlage.glb Ausgabe.nyatube Name` ausgeführt werden.
 
-Der Rust-Code in `src` verarbeitet das Format, native Dialoge und das eingebettete Protokoll. `web` enthält die Ansicht mit Three.js, Bedienung und Federmodell. Die Anwendung lädt die Ressourcen über einen privaten WebView2-Protokollhandler ohne HTTP-Server. Es gibt keine allgemeine Schnittstelle zum Lesen beliebiger Dateipfade aus JavaScript.
+Die Szene **studio** übergibt die letzte Testaufnahme des 3D-Fensters und die zugehörigen Reglerwerte an Runes Headless-Renderer. Ohne die vorherige Ausführung von `--native` bleibt der Bühnenbereich in der Testaufnahme leer. Die Release-EXE enthält keine Testaufnahme.
+
+## Architektur
+
+Unter `src/ui.rs` und `src/panel.rs` liegen die Startansicht, die Werkzeugleiste und die Bedienelemente für Posen, Ausdrücke, Schieberegler und Bewegungsmodi. `src/host.rs` bindet Runes `LayerHost` in das native Windows-Fenster ein und verarbeitet Größenänderungen, DPI und Eingaben. Die Anwendung verwendet eine festgelegte Revision des Rune-Entwicklungszweigs.
+
+Der Rust-Code in `src` verarbeitet das Format, native Dialoge und das eingebettete Protokoll. Das eingebettete WebView2-Fenster zeichnet die 3D-Bühne über Three.js und enthält die Kameravorschau, die Feineinstellungen und das Federmodell in `web`. Das Studio überträgt Steuerbefehle und Reglerwerte zwischen Rune und dem Bühnenfenster. Die Anwendung lädt die Ressourcen über einen privaten WebView2-Protokollhandler ohne HTTP-Server. Es gibt keine allgemeine Schnittstelle zum Lesen beliebiger Dateipfade aus JavaScript.
+
+Die Lizenzen verwendeter Komponenten findest du in [THIRD_PARTY.txt](docs/THIRD_PARTY.txt) und unter **? → Lizenzen anzeigen**.

@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
-const source=process.argv[2], out=path.resolve('test-results');
+const source=process.argv[2], native=process.argv.includes('--native'), out=path.resolve(native?'test-results/native':'test-results');
 fs.mkdirSync(out,{recursive:true});
 const dist=file=>fs.readFileSync(path.resolve(__dirname,'../dist',file));
 const base='https://nya.localhost/';
@@ -14,18 +14,21 @@ if(fs.existsSync('/usr/bin/chromium'))options.executablePath='/usr/bin/chromium'
   const browser=await chromium.launch(options);
   let name=null, glb, snapshot;
   try{
-    const page=await browser.newPage({viewport:{width:1180,height:780}});
+    const page=await browser.newPage({viewport:native?{width:852,height:716}:{width:1180,height:780}});
     page.setDefaultTimeout(45000);
     const errors=[],calls=[];
     page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
     page.on('console',e=>{if(e.type()==='error'){errors.push(e.text());console.error(e.text())}});
-    await page.addInitScript(()=>{window.ipc={postMessage:s=>window.lastIPC=s}});
+    await page.addInitScript(()=>{window.ipc={postMessage:s=>{
+      if(s.startsWith('sync:'))window.nativeState=JSON.parse(s.slice(5));
+      else window.lastIPC=s;
+    }}});
     await page.route('**/*',r=>{
       const req=r.request(),url=req.url();
       assert(url.startsWith(base),url);
       const file=url.slice(base.length)||'index.html';
       calls.push(file);
-      if(file==='session.json')return r.fulfill({json:{name}});
+      if(file==='session.json')return r.fulfill({json:{name,native:native&&!!name}});
       if(file==='avatar.glb')return r.fulfill({contentType:'model/gltf-binary',body:glb});
       if(file==='snapshot.png') {
         snapshot=req.postDataBuffer();
@@ -55,25 +58,51 @@ if(fs.existsSync('/usr/bin/chromium'))options.executablePath='/usr/bin/chromium'
       await page.locator('#loading').waitFor({state:'hidden'});
       assert.equal(await page.textContent('#model-name'),name);
       assert.equal(await page.textContent('#joint-total'),'126 Knochen');
-      await page.evaluate(()=>document.querySelector('[data-motion="pause"]').click());
+      const drive=cmd=>page.evaluate(s=>window.nyaDrive(s),cmd);
+      if(native){
+        await page.waitForFunction(()=>window.nativeState?.pose==='rest');
+        assert.equal(await page.locator('#mast').isVisible(),false);
+        assert.equal(await page.locator('#inspector').isVisible(),false);
+        await drive('motion:pause');
+      }else await page.evaluate(()=>document.querySelector('[data-motion="pause"]').click());
       await shot('model');
-      await click('[data-pose="wave"]');
+      if(native)await drive('pose:wave');else await click('[data-pose="wave"]');
       await page.waitForFunction(()=>document.querySelector('[data-pose="wave"]').getAttribute('aria-pressed')==='true');
       await shot('wave');
-      await click('#tab-face');
+      if(native){
+        const shot=fs.readFileSync(path.join(out,'wave.png'));
+        const {Resvg}=require('@resvg/resvg-js');
+        const src='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="852" height="716"><image width="852" height="716" xlink:href="data:image/png;base64,'+shot.toString('base64')+'"/></svg>';
+        fs.writeFileSync(path.join(out,'stage.rgba'),new Resvg(src).render().pixels);
+        fs.writeFileSync(path.join(out,'controls.json'),JSON.stringify(await page.evaluate(()=>window.nativeState)));
+      }
+      if(native){
+        await drive('tab:face');
+        await drive('control:smile:38');
+        assert.equal(await page.evaluate(()=>window.nativeState.control.smile),38);
+        await drive('details');
+        assert(await page.locator('#inspector').isVisible());
+        await shot('fine');
+      }else await click('#tab-face');
       assert.equal(await page.getAttribute('[data-direction="down"]','aria-checked'),'true');
       assert.equal(await page.inputValue('#control-detail-strength'),'97');
       await click('#tab-rig');
       await page.selectOption('#bone','ear.tip.L');
       await click('#tab-body');
-      await click('#camera');
+      if(native)await drive('camera');else await click('#camera');
       assert.equal(await page.textContent('#cam-status'),'Aus');
       await click('#cam-toggle');
       await page.waitForFunction(()=>document.querySelector('#cam-video').videoWidth>0);
       await shot('camera');
       await click('#cam-close');
       assert(await page.evaluate(()=>!document.querySelector('#cam-video').srcObject));
-      await click('#save');
+      if(native){
+        await drive('screen');
+        assert.equal(await page.evaluate(()=>window.nativeState.clean),true);
+        await drive('escape');
+        assert.equal(await page.evaluate(()=>window.nativeState.clean),false);
+        await drive('save');
+      }else await click('#save');
       for(let i=0;i<200&&!snapshot;i++)await page.waitForTimeout(100);
       assert(snapshot?.subarray(1,4).toString()==='PNG');
       assert.equal(Math.max(snapshot.readUInt32BE(16),snapshot.readUInt32BE(20)),2400);

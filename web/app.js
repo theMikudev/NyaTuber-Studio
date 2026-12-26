@@ -47,7 +47,7 @@ function slider(parent,key,label,min,max,unit=' %',onChange,initial=0) {
   return paint;
 }
 
-function main(bytes){
+function main(bytes,native=false){
   const canvas=$('figure'), overlay=$('guides'), area=$('surface'), scene=new T.Scene();
   const floor=document.createElement('div');
   floor.id='floor';area.prepend(floor);
@@ -414,6 +414,17 @@ function main(bytes){
   $('clean').onclick=()=>setClean(true);
   $('exitclean').onclick=()=>setClean(false);
   $('help').onclick=()=>help($('helpbox').hidden);
+  $('licenses').onclick=async()=>{
+    help(false);
+    const dialog=$('credits');
+    const target=$('license-text');
+    dialog.showModal();
+    try{
+      const data=await fetch('/notices.txt');
+      if(!data.ok)throw Error('notices');
+      target.textContent=await data.text();
+    }catch{target.textContent='Die Lizenzen stehen in docs/THIRD_PARTY.txt im Quellprojekt.'}
+  };
   $('spin').onclick=()=>nav.setSpin(!nav.spin);
   $('fit').onclick=()=>nav.fit();
   $('zin').onclick=()=>nav.magnify(1.24);
@@ -426,7 +437,7 @@ function main(bytes){
     if(!$('helpbox').hidden&&!e.target.closest('#helpbox,#help'))help(false);
   });
   document.addEventListener('keydown',e=>{
-    if(e.ctrlKey||e.altKey||e.metaKey)return;
+    if($('credits').open||e.ctrlKey||e.altKey||e.metaKey)return;
     const key=e.key.toLowerCase();
     if(key==='escape'){
       if(state.clean)setClean(false);
@@ -458,6 +469,65 @@ function main(bytes){
   new ResizeObserver(resize).observe(area);
   window.addEventListener('resize',resize);
   reset();resize();
+  if(native){
+    // The Rust/Rune window owns primary controls. The child surface owns
+    // scene projection, webcam frames and the optional fine-tuning palette.
+    const extra=()=>document.body.classList.contains('more');
+    const toggle=enabled=>{
+      document.body.classList.toggle('more',enabled);
+      if(enabled)$('inspector').querySelector('.inspector-main').scrollTop=0;
+    };
+    let sent='',scheduled=false;
+    const publish=()=>{
+      scheduled=false;
+      const control={};
+      for(const [key] of [...bodyFields,...faceFields])control[key]=Math.round(state.body[key]??state.face[key]??0);
+      const message=JSON.stringify({
+        pose:state.pose,mood:state.mood,motion:motion.mode,tab:state.tab,clean:state.clean,
+        camera:$('camera').getAttribute('aria-expanded')==='true',
+        live:$('camera').dataset.capture==='live',advanced:extra(),control
+      });
+      if(sent!==message){sent=message;window.ipc.postMessage('sync:'+message)}
+    };
+    const sync=()=>{if(!scheduled){scheduled=true;queueMicrotask(publish)}};
+    new MutationObserver(sync).observe($('camera'),{attributes:true});
+    for(const ev of ['click','keydown','input','change'])document.addEventListener(ev,sync);
+    window.nyaDrive=instruction=>{
+      const [op,key,amount]=instruction.split(':');
+      if(['pose','mood','motion','tab','view','direction','sound'].includes(op)){
+        buttons(op).find(button=>button.dataset[op]===key)?.click();
+        if(op==='tab'&&key==='rig')toggle(true);
+      }else if(op==='control'){
+        const slider=$('control-'+key.replaceAll('.','-'));
+        if(slider&&Number.isFinite(Number(amount))){
+          slider.value=amount;
+          slider.dispatchEvent(new Event('input',{bubbles:true}));
+        }
+      }else if(op==='details'){
+        toggle(!extra());
+        if(extra()&&state.tab==='face')$('jelly-details').open=true;
+        if(extra()&&state.tab==='body')$('motion-levels').open=true;
+      }else if(op==='fit'){nav.fit();
+      }else if(op==='escape'){
+        if(state.clean)setClean(false);
+        else if($('camera').getAttribute('aria-expanded')==='true')$('cam-close').click();
+        else {toggle(false);help(false)}
+      }else if(op==='screen'){
+        setClean(!state.clean);
+      }else if(op==='camera'){
+        toggle(false);$('camera').click();
+      }else if(op==='reset'){
+        toggle(false);reset();
+      }else if(['blink','save','clean','exitclean','detail-wave','motion-toggle','spin','bone-reset'].includes(op)){
+        $(op).click();
+      }
+      sync();
+    };
+    document.addEventListener('keydown',e=>{
+      if(e.key==='Escape'&&!state.clean)toggle(false);
+    });
+    publish();
+  }
 }
 
 
@@ -479,16 +549,18 @@ document.addEventListener('keydown',e=>{
 async function boot(){
   const response=await fetch('/session.json');
   if(!response.ok)throw Error('Das Studio konnte die Sitzung nicht öffnen.');
-  const {name}=await response.json();
+  const {name,native}=await response.json();
+  document.body.classList.toggle('rune',!!native);
   if(!name){$('choose').focus({preventScroll:true});return}
   $('model-name').textContent=name;
   $('model-name').title=name;
   document.body.classList.remove('empty');
   const data=await fetch('/avatar.glb');
   if(!data.ok)throw Error('Kein Modell geladen.');
-  main(new Uint8Array(await data.arrayBuffer()));
+  main(new Uint8Array(await data.arrayBuffer()),native);
 }
 boot().catch(error=>{
   if(document.body.classList.contains('empty'))window.nyaStatus({kind:'error',note:error.message});
   else report(error);
+  if(document.body.classList.contains('rune'))window.ipc.postMessage('render-error');
 });

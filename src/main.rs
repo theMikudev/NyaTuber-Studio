@@ -5,8 +5,19 @@ use std::path::PathBuf;
 
 #[cfg(windows)]
 mod desktop;
+#[cfg(windows)]
+mod host;
+#[cfg(any(test, windows, feature = "preview"))]
+mod panel;
+#[cfg(any(test, windows, feature = "preview"))]
+mod ui;
 
 fn main() {
+    #[cfg(feature = "preview")]
+    if std::env::args_os().any(|arg| arg == "--snap" || arg == "--tree") {
+        ui::preview();
+        return;
+    }
     match run() {
         Ok(Some(note)) => message(&note, false),
         Ok(None) => (),

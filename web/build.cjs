@@ -32,3 +32,11 @@ group.writeUInt16LE(32,12);
 group.writeUInt32LE(png.length,14);
 group.writeUInt16LE(1,18);
 fs.writeFileSync('dist/nya.res',Buffer.concat([record(0,0,Buffer.alloc(0)),record(3,1,png),record(14,1,group)]));
+
+// Use the same vector artwork in the native Rune views. Fixed-size RGBA
+// resources keep the shipping application independent of an SVG decoder.
+const mascot=read('welcome.html').match(/<svg viewBox="0 0 430 245"[\s\S]*?<\/svg>/)[0]
+  .replace('<svg ','<svg xmlns="http://www.w3.org/2000/svg" width="860" height="490" ');
+const rendered = new Resvg(mascot).render();
+if(rendered.width!==860||rendered.height!==490)throw Error('Mascot dimensions');
+fs.writeFileSync('dist/mascot.rgba',rendered.pixels);
